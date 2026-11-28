@@ -24,14 +24,29 @@ export function planUser(old, u, existing, incoming, at) {
             throw Error('同时间快照冲突 ' + u.id + '/' + c.album);
         if (next && c.at === at && c.markedOn && !next.markedOn)
             next.markedOn = c.markedOn;
-        if (!next && u.coverage[c.status] === 'complete') {
+        if (!next && u.coverage[c.status] === 'complete' && u.appendMerge !== true) {
             if (c.at === at)
                 throw Error('同时间完整快照缺少此前记录 ' + u.id + '/' + c.album);
             remove.push(c.album);
         }
     }
     for (const c of incoming.values())
-        if (!existingIDs.has(JSON.stringify([c.album, c.status])) && old?.coverage?.[c.status] === 'complete' && old.coverageAt[c.status] === at)
+        if (!existingIDs.has(JSON.stringify([c.album, c.status])) && old?.coverage?.[c.status] === 'complete' && old.coverageAt[c.status] === at && u.appendMerge !== true)
             throw Error('同时间快照与既有完整范围冲突 ' + u.id + '/' + c.album);
-    return { remove, put: [...incoming.values()], user: { id: u.id, name: u.name && u.name !== u.id ? u.name : old?.name || u.name || u.id, group: old?.groupOverride ?? (u.group || old?.group || ''), groupOverride: old?.groupOverride ?? null, groups: old?.groupsOverride ?? (u.groups?.length ? u.groups : old?.groups ?? []), groupsOverride: old?.groupsOverride ?? null, coverage, coverageAt, lastAt: touched.length ? at : old?.lastAt || null, active: true } };
+    const isExternalOnly = u.rosterMember === false && (!old || old.external === true);
+    const active = isExternalOnly ? false : true;
+    const userOut = {
+        id: u.id,
+        name: u.name && u.name !== u.id ? u.name : old?.name || u.name || u.id,
+        group: old?.groupOverride ?? (u.group || old?.group || ''),
+        groupOverride: old?.groupOverride ?? null,
+        groups: old?.groupsOverride ?? (u.groups?.length ? u.groups : old?.groups ?? []),
+        groupsOverride: old?.groupsOverride ?? null,
+        coverage,
+        coverageAt,
+        lastAt: touched.length ? at : old?.lastAt || null,
+        active,
+        ...(isExternalOnly ? { external: true } : {}),
+    };
+    return { remove, put: [...incoming.values()], user: userOut };
 }

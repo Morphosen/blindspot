@@ -12,8 +12,9 @@ import {
     parsePeopleId,
     parseSelfFromHtml,
     parseSubjectCover,
+    parseSubjectDetails,
 } from '../extension/douban-parser.js';
-import { customDoubanAccount, parseCustomDoubanUser, recentDoubanAccount, syncDoubanCircle } from '../extension/douban-sync.js';
+import { customDoubanAccount, parseCustomDoubanUser, recentDoubanAccount, syncDoubanCircle, unifiedDoubanAccount } from '../extension/douban-sync.js';
 import { legacyDoubanCircle } from '../extension/douban-state.js';
 import { workspaceID } from '../extension/db.js';
 import { validate } from '../extension/schema.js';
@@ -392,6 +393,35 @@ test('recent defaults select the first ten friends and cap their collections at 
     assert.equal(calls.some(([path]) => path === '/people/f10/collect'), false);
 });
 
+test('syncDoubanCircle reports clear budget-cap message cleanly instead of generic error', async () => {
+    const empty = '<title>听过的音乐(0)</title><div class="grid-view"></div>';
+    const fetch = async address => {
+        const url = new URL(address);
+        const start = Number(url.searchParams.get('start') || '0');
+        let html = empty;
+        if (url.pathname === '/mine/') address = profileUrl('capuser');
+        else if (url.pathname === '/contacts/list') html = `${accountNav('capuser')}<ul class="user-list">${contactCard('f1')}</ul>`;
+        else if (url.pathname === '/people/f1/collect') html = GRID_HTML.replace('?start=15', `?start=${start + 15}`);
+        return { status: 200, url: address, text: async () => html };
+    };
+    let pausedReason = '';
+    const res = await syncDoubanCircle(
+        { authorized: true, contactLimit: 1, maxPagesPerStatus: 10, budgetLimit: 5, includeSelfWishDo: false, delayMs: 0 },
+        {
+            fetch,
+            state: {
+                async start(input) { return { id: 'cap-task', ...input }; },
+                async read() {},
+                async save() {},
+                async pause(_task, _retryAt, reason) { pausedReason = reason; },
+            },
+        }
+    );
+    assert.equal(res.halted, true);
+    assert.match(res.haltReason, /最大请求数上限（5 次）/);
+    assert.match(pausedReason, /最大请求数上限（5 次）/);
+});
+
 test('custom sync accepts profile IDs and links, uses its own workspace, and supports limited or full history', async () => {
     assert.equal(parseCustomDoubanUser('https://www.douban.com/people/manual-1/?from=profile'), 'manual-1');
     assert.equal(parseCustomDoubanUser('https://example.com/people/manual-1/'), '');
@@ -423,7 +453,12 @@ test('custom sync accepts profile IDs and links, uses its own workspace, and sup
         assert.equal(calls.some(([path]) => path === '/contacts/list'), false);
         assert.equal(calls.some(([path, start]) => path === '/people/manual-0/collect' && start === 30), maxPagesPerStatus === 0);
     }
-    await assert.rejects(syncDoubanCircle({ ...options, selectedUsers: selection.slice(1) }, { fetch }), /5–30/);
+    await assert.rejects(syncDoubanCircle({ ...options, selectedUsers: [] }, { fetch }), /1–30/);
+    const oneRes = await syncDoubanCircle({ ...options, selectedUsers: selection.slice(0, 1), unified: true }, { fetch });
+    assert.equal(oneRes.batch.account, unifiedDoubanAccount('owner'));
+    assert.equal(oneRes.batch.allowExternalUsers, true);
+    assert.equal(oneRes.rosterComplete, false);
+    assert.equal(oneRes.batch.users.find(u => u.id === 'manual-0').rosterMember, false);
     await assert.rejects(syncDoubanCircle({ ...options, account: 'douban-owner' }, { fetch }), /独立工作区/);
     await assert.rejects(syncDoubanCircle({ ...options, selectedUsers: [...selection.slice(1), { id: 'owner' }] }, { fetch }), /移除你自己的/);
 });
@@ -508,8 +543,8 @@ test('resume reuses the roster and finished people, honours rate-limit metadata,
     denied = false;
     calls.length = 0;
     const completed = await syncDoubanCircle({ ...options, resumeId: task.id }, { state, fetch });
-    assert.deepEqual(calls, ['/mine/', '/people/f2/collect:0', '/people/f2/collect:30']);
-    assert.equal(completed.reusedPages, 3);
+    assert.deepEqual(calls, ['/mine/', '/people/f2/collect:30']);
+    assert.equal(completed.reusedPages, 4);
     assert.equal(completed.halted, false);
     assert.deepEqual(completed.recentCircle.ids, ['f1', 'f2']);
 });
@@ -607,11 +642,11 @@ test('cover normalization, grid cover extraction, subject cover parsing, and sch
     assert.equal(validated.albums.find(a => a.id === '26871265').cover, 'https://img3.doubanio.com/view/subject/m/public/s29323477.jpg');
     assert.equal(validated.albums.find(a => a.id === '26871266').cover, null);
 
-    // Default syncDoubanCircle uses grid mode and preserves covers.
+    // Default syncDoubanCircle uses list mode for self and grid mode (preserving covers) for friends.
     const routes = new Map([
         ['https://www.douban.com/mine/', { status: 200, url: profileUrl('me1'), html: '<h1>Me</h1>' }],
         ['https://www.douban.com/contacts/list?tag=0&start=0', { status: 200, html: '<ul class="user-list"><li><h3><a href="https://www.douban.com/people/f1/">友邻一</a></h3></li></ul>' }],
-        ['https://music.douban.com/people/me1/collect?start=0&sort=time&mode=grid', { status: 200, html: '<title>我听过的音乐(0)</title><div class="grid-view"></div>' }],
+        ['https://music.douban.com/people/me1/collect?start=0&sort=time&mode=list', { status: 200, html: '<title>我听过的音乐(0)</title><ul class="list-view"></ul>' }],
         ['https://music.douban.com/people/f1/collect?start=0&sort=time&mode=grid', { status: 200, html: gridWithCover }],
     ]);
     const synced = await syncDoubanCircle(
@@ -639,4 +674,153 @@ test('index.html has zero duplicate IDs, matches every app.js DOM reference, and
     assert.equal(rules[0].action.requestHeaders[0].header, 'Referer');
     assert.equal(rules[0].action.requestHeaders[0].value, 'https://music.douban.com/');
     assert.deepEqual(rules[0].condition.requestDomains, ['doubanio.com']);
+});
+
+test('regression suite for self-full decoupling, pagination proofs, response validation, cursor 20->50 splice, cooldown/budget, periodAvg, year filter, and conflicts', async () => {
+    // BS-001 & BS-007: self runs full history in list mode while friends cap at maxPagesPerStatus; incomplete self marks unverified.
+    const selfUrls = [];
+    const friendUrls = [];
+    const pageOf = (owner, total, ids, nextStart, mode = 'list', terminal = false) => `<title>${owner}听过的音乐(${total})</title><${mode === 'list' ? 'ul class="list-view"' : 'div class="grid-view"'}>
+      ${ids.map(id => mode === 'list'
+        ? `<li id="list${id}" class="item"><div class="title"><a href="https://music.douban.com/subject/${id}/">Album ${id}</a></div><div class="date"><span class="rating5-t"></span> 2026-11-01</div></li>`
+        : `<div class="item comment-item"><li class="title"><a href="https://music.douban.com/subject/${id}/">Album ${id}</a></li><span class="date">2026-11-01</span></div>`).join('')}
+    </${mode === 'list' ? 'ul' : 'div'}><div class="paginator"><span class="next">${nextStart != null ? `<a href="?start=${nextStart}">后页</a>` : (terminal ? '后页' : '')}</span></div>`;
+    const syncRes = await syncDoubanCircle(
+        { authorized: true, contactLimit: 1, maxPagesPerStatus: 1, includeSelfWishDo: true, delayMs: 0, unified: true },
+        {
+            fetch: async u => {
+                const url = new URL(u);
+                if (url.pathname === '/mine/') return { status: 200, url: profileUrl('me9'), text: async () => '<h1>Me9</h1>' };
+                if (url.pathname === '/contacts/list') return { status: 200, url: u, text: async () => `${accountNav('me9')}<h1>我的关注（2）</h1><ul class="user-list">${contactCard('f1')}${contactCard('f2')}</ul>` };
+                if (url.pathname.startsWith('/people/me9/')) {
+                    selfUrls.push(u);
+                    const st = url.pathname.split('/')[3];
+                    const s = Number(url.searchParams.get('start'));
+                    if (st === 'collect' && s === 0) return { status: 200, url: u, text: async () => pageOf('me9', 2, ['101'], 30, 'list') };
+                    if (st === 'collect' && s === 30) return { status: 200, url: u, text: async () => pageOf('me9', 2, ['102'], null, 'list', true) };
+                    return { status: 200, url: u, text: async () => '<title>空想听的音乐(0)</title><ul class="list-view"></ul>' };
+                }
+                friendUrls.push(u);
+                return { status: 200, url: u, text: async () => pageOf('f1', 30, ['201'], 15, 'grid') };
+            },
+        }
+    );
+    assert.ok(selfUrls.every(u => u.includes('mode=list')));
+    assert.ok(selfUrls.some(u => u.includes('/collect?start=30')));
+    assert.equal(syncRes.batch.users.find(u => u.id === 'me9').coverage.collect, 'complete');
+    assert.equal(syncRes.batch.users.find(u => u.id === 'f1').coverage.collect, 'partial');
+    assert.ok(friendUrls.every(u => u.includes('mode=grid')));
+    assert.equal(syncRes.rosterIssue, null);
+
+    // BS-002 + Bug 2: malformed/missing-total/nextInvalid page never complete; small ghost gap on terminal page IS complete.
+    const invalidNext = parseCollectionPageHtml('<div class="grid-view"><div class="item comment-item"><li class="title"><a href="https://music.douban.com/subject/1/">A</a></li></div></div><div class="paginator"><span class="next"><a href="?sort=time">后页</a></span></div>');
+    assert.equal(invalidNext.nextInvalid, true);
+    const ghostComplete = await syncDoubanCircle(
+        { authorized: true, selectedUsers: [{ id: 'ghost1', name: 'Ghost' }], includeSelfWishDo: false, maxPagesPerStatus: 0, delayMs: 0 },
+        {
+            fetch: async u => {
+                const url = new URL(u);
+                if (url.pathname === '/mine/') return { status: 200, url: profileUrl('me9'), text: async () => '<h1>Me9</h1>' };
+                if (url.pathname.startsWith('/people/me9/')) return { status: 200, url: u, text: async () => '<title>空(0)</title><ul class="list-view"></ul>' };
+                return { status: 200, url: u, text: async () => pageOf('ghost1', 4, ['301', '302'], null, 'grid', true) };
+            },
+        }
+    );
+    assert.equal(ghostComplete.batch.users.find(u => u.id === 'ghost1').coverage.collect, 'complete');
+
+    // BS-003: wrong target user/status on HTTP 200 rejected safely.
+    const mismatch = await syncDoubanCircle(
+        { authorized: true, selectedUsers: [{ id: 'target1', name: 'Target' }], includeSelfWishDo: false, delayMs: 0 },
+        {
+            fetch: async u => {
+                const url = new URL(u);
+                if (url.pathname === '/mine/') return { status: 200, url: profileUrl('me9'), text: async () => '<h1>Me9</h1>' };
+                if (url.pathname.startsWith('/people/me9/')) return { status: 200, url: u, text: async () => '<title>空(0)</title><ul class="list-view"></ul>' };
+                return { status: 200, url: 'https://music.douban.com/people/someone_else/collect?start=0', text: async () => pageOf('else', 1, ['999'], null, 'grid', true) };
+            },
+        }
+    );
+    assert.equal(mismatch.halted, true);
+    assert.match(mismatch.haltReason, /不匹配/);
+
+    // BS-008: parseSubjectDetails extracts both cover and globalCount.
+    const details = parseSubjectDetails('<meta property="og:image" content="https://img9.doubanio.com/view/subject/s/public/s123.jpg"><span property="v:votes">1,234</span>');
+    assert.equal(details.cover, 'https://img3.doubanio.com/view/subject/m/public/s123.jpg');
+    assert.equal(details.globalCount, 1234);
+
+    // BS-010 + 1->2 pages persistent cursor splice & incremental reuse + BS-011/012 cooldown & budget persist.
+    const cursors = new Map();
+    const persistedCps = [];
+    let cooldownUntil = 0;
+    const cursorState = {
+        async checkCooldown() { if (cooldownUntil > Date.now()) throw Error('冷却中'); },
+        async recordCooldown(at) { if (at) cooldownUntil = at; },
+        async saveBudget(cp) { persistedCps.push(cp); },
+        async readCursor(w, uid, st) { return cursors.get(`${w}:${uid}:${st}`) ?? null; },
+        async saveCursor(c) { cursors.set(`${c.workspace}:${c.userId}:${c.status}`, c); },
+        async start(input) { return { id: 't1', ...input }; },
+        async read() {},
+        async save() {},
+        async pause() {},
+    };
+    const friendStartsRun1 = [];
+    const friendStartsRun2 = [];
+    const runWithDepth = (pages, logStarts) => syncDoubanCircle(
+        { authorized: true, selectedUsers: [{ id: 'c1', name: 'C1' }], maxPagesPerStatus: pages, includeSelfWishDo: false, pageMode: 'grid', delayMs: 0, unified: true },
+        {
+            state: cursorState,
+            fetch: async u => {
+                const url = new URL(u);
+                if (url.pathname === '/mine/') return { status: 200, url: profileUrl('me9'), text: async () => '<h1>Me9</h1>' };
+                if (url.pathname.startsWith('/people/me9/')) return { status: 200, url: u, text: async () => '<title>空(0)</title><ul class="list-view"></ul>' };
+                const s = Number(url.searchParams.get('start'));
+                logStarts.push(s);
+                if (s === 0) return { status: 200, url: u, text: async () => pageOf('c1', 60, ['4001', '4002'], 15, 'grid') };
+                if (s === 15) return { status: 200, url: u, text: async () => pageOf('c1', 60, ['4003', '4004'], 30, 'grid') };
+                return { status: 200, url: u, text: async () => pageOf('c1', 60, ['4005', '4006'], 45, 'grid') };
+            },
+        }
+    );
+    await runWithDepth(1, friendStartsRun1);
+    assert.deepEqual(friendStartsRun1, [0]);
+    assert.ok(persistedCps.length > 0);
+    const expanded = await runWithDepth(2, friendStartsRun2);
+    assert.ok(expanded.batch.albums.some(a => a.id === '4004'));
+    // Expanding 2 -> 3 skips start=0 completely, starting at 1-page anchor overlap (start=15) then start=30!
+    const friendStartsRun2to3 = [];
+    const expanded3 = await runWithDepth(3, friendStartsRun2to3);
+    assert.deepEqual(friendStartsRun2to3, [15, 30]);
+    assert.ok(expanded3.batch.albums.some(a => a.id === '4006'));
+    // Re-running at <=3 pages reuses completely with 0 friend requests!
+    const friendStartsRun3 = [];
+    const skipped = await runWithDepth(3, friendStartsRun3);
+    assert.deepEqual(friendStartsRun3, []);
+    assert.equal(skipped.reusedUsers, 1);
+
+    cooldownUntil = Date.now() + 30000;
+    await assert.rejects(syncDoubanCircle({ authorized: true }, { state: cursorState, fetch: async () => ({}) }), /冷却中/);
+
+    // BS-015 (periodAvg) & BS-020 (strict yearFrom/yearTo) & BS-004 (stalePositive) & BS-001 (selfEvidence).
+    const testData = {
+        workspace: { self: 'me', rosterComplete: true },
+        users: [
+            { id: 'me', coverage: { collect: 'partial' } },
+            { id: 'f1', coverage: { collect: 'complete' }, lastAt: '2026-11-28T00:00:00.000Z' },
+            { id: 'f2', coverage: { collect: 'partial' }, lastAt: '2026-11-28T00:00:00.000Z' },
+        ],
+        albums: [{ id: '1', title: '1999 Best Of', year: 2020 }],
+        collections: [
+            { user: 'f1', album: '1', status: 'collect', rating: 5, markedOn: '2020-01-01', at: '2026-11-28T00:00:00.000Z' },
+            { user: 'f2', album: '1', status: 'collect', rating: 1, markedOn: '2026-11-15', at: '2026-11-01T00:00:00.000Z' },
+        ],
+        prefs: [],
+    };
+    const analyzed = analyze(testData, { period: { from: '2026-11-01', to: '2026-11-28' } });
+    assert.equal(analyzed.selfEvidence.complete, false);
+    assert.equal(analyzed.rows[0].ownEvidence, 'unverified');
+    assert.equal(analyzed.rows[0].stalePositive, 1);
+    assert.equal(analyzed.rows[0].avg, 3);
+    assert.equal(analyzed.rows[0].periodAvg, 1);
+    assert.equal(analyzed.rows[0].periodRated, 1);
+    assert.equal(ranking(analyzed.rows, { view: 'miss', yearFrom: 1990, yearTo: 1999 }).length, 0);
 });

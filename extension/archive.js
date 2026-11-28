@@ -44,7 +44,17 @@ export function validateArchive(raw) {
             coverage[state] = v;
             coverageAt[state] = iso(a.coverageAt?.[state]);
         }
-        return { ...u, w, coverage, coverageAt, lastAt: a.lastAt ? iso(a.lastAt) : null, active: u.id === ws.self || a.active !== false, groupsOverride: a.groupsOverride == null ? null : normalizeGroups(a.groupsOverride), groupOverride: typeof a.groupOverride === 'string' ? a.groupOverride.slice(0, 100) : null };
+        return {
+            ...u,
+            w,
+            coverage,
+            coverageAt,
+            lastAt: a.lastAt ? iso(a.lastAt) : null,
+            active: u.id === ws.self || (a.active !== false && !a.external),
+            ...(a.external === true ? { external: true } : {}),
+            groupsOverride: a.groupsOverride == null ? null : normalizeGroups(a.groupsOverride),
+            groupOverride: typeof a.groupOverride === 'string' ? a.groupOverride.slice(0, 100) : null,
+        };
     });
     let batchIDs = new Set();
     const bs = batches.map(b => {
@@ -75,7 +85,8 @@ export function validateArchive(raw) {
     for (const c of cs) {
         countsByBatch.set(c.batch, (countsByBatch.get(c.batch) || 0) + 1);
         const u = restoredUsers.get(c.user);
-        if (!u.lastAt || c.at > u.lastAt || !u.coverage[c.status] || c.at > u.coverageAt[c.status] || u.coverage[c.status] === 'complete' && c.at !== u.coverageAt[c.status] || u.coverage[c.status] === 'failed' && c.at === u.coverageAt[c.status] || restoredBatches.get(c.batch).at !== c.at)
+        const batch = restoredBatches.get(c.batch);
+        if (!u.lastAt || c.at > u.lastAt || !u.coverage[c.status] || c.at > u.coverageAt[c.status] || u.coverage[c.status] === 'complete' && c.at !== u.coverageAt[c.status] || u.coverage[c.status] === 'failed' && c.at === u.coverageAt[c.status] || c.at > batch.at)
             throw Error('档案收藏、覆盖或批次观察时间冲突');
     }
     for (const [id, n] of countsByBatch)

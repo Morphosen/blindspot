@@ -8,11 +8,19 @@ let opening;
 
 function open() {
     return opening ??= new Promise((resolve, reject) => {
-        const req = indexedDB.open('blindspot-douban-sync', 1);
-        req.onupgradeneeded = () => {
-            req.result.createObjectStore('tasks', { keyPath: 'workspace' });
-            req.result.createObjectStore('circles', { keyPath: 'workspace' });
-            req.result.createObjectStore('pages', { keyPath: ['task', 'key'] }).createIndex('task', 'task');
+        const req = indexedDB.open('blindspot-douban-sync', 2);
+        req.onupgradeneeded = e => {
+            const db = req.result;
+            if (e.oldVersion < 1) {
+                db.createObjectStore('tasks', { keyPath: 'workspace' });
+                db.createObjectStore('circles', { keyPath: 'workspace' });
+                db.createObjectStore('pages', { keyPath: ['task', 'key'] }).createIndex('task', 'task');
+            }
+            if (e.oldVersion < 2) {
+                db.createObjectStore('cursors', { keyPath: ['workspace', 'userId', 'status'] }).createIndex('workspace', 'workspace');
+                db.createObjectStore('savedCircles', { keyPath: ['workspace', 'id'] }).createIndex('workspace', 'workspace');
+                db.createObjectStore('meta', { keyPath: 'key' });
+            }
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => { opening = undefined; reject(req.error); };
@@ -30,6 +38,19 @@ async function write(stores, update) {
         try { tx.abort(); } catch { }
         throw err;
     })]);
+}
+
+function removeByWorkspaceIndex(store, workspace) {
+    return new Promise((resolve, reject) => {
+        const req = store.index('workspace').openKeyCursor(IDBKeyRange.only(workspace));
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+            const cursor = req.result;
+            if (!cursor) { resolve(); return; }
+            store.delete(cursor.primaryKey);
+            cursor.continue();
+        };
+    });
 }
 
 function removePages(store, id) {
@@ -56,6 +77,74 @@ export async function savedDoubanCircle(workspace) {
     return request(db.transaction('circles').objectStore('circles').get(workspace));
 }
 
+export async function listSavedCircles(workspace) {
+    if (!workspace)
+        return [];
+    const db = await open();
+    const rows = await request(db.transaction('savedCircles').objectStore('savedCircles').index('workspace').getAll(workspace));
+    return rows.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+}
+
+export async function saveCircle(workspace, circle) {
+    if (!workspace || !circle?.id)
+        return null;
+    const row = { ...circle, workspace, updatedAt: circle.updatedAt || new Date().toISOString() };
+    await write(['savedCircles'], tx => { tx.objectStore('savedCircles').put(row); });
+    return row;
+}
+
+export async function renameSavedCircle(workspace, id, name) {
+    const clean = String(name ?? '').trim().slice(0, 80);
+    if (!workspace || !id || !clean)
+        throw Error('请输入有效的圈子名称');
+    await write(['savedCircles'], async tx => {
+        const store = tx.objectStore('savedCircles');
+        const old = await request(store.get([workspace, id]));
+        if (!old)
+            throw Error('未找到指定圈子');
+        store.put({ ...old, name: clean, customName: true });
+    });
+}
+
+export async function deleteSavedCircle(workspace, id) {
+    if (!workspace || !id)
+        return;
+    await write(['savedCircles'], tx => { tx.objectStore('savedCircles').delete([workspace, id]); });
+}
+
+export async function listUserCursors(workspace) {
+    if (!workspace)
+        return [];
+    const db = await open();
+    return request(db.transaction('cursors').objectStore('cursors').index('workspace').getAll(workspace));
+}
+
+export async function readUserCursor(workspace, userId, status) {
+    if (!workspace || !userId || !status)
+        return null;
+    const db = await open();
+    return (await request(db.transaction('cursors').objectStore('cursors').get([workspace, userId, status]))) || null;
+}
+
+export async function checkSiteCooldown() {
+    const db = await open();
+    const row = await request(db.transaction('meta').objectStore('meta').get('cooldown'));
+    if (row?.retryAt > Date.now()) {
+        const reason = row.reason ? `（${row.reason}）` : '';
+        throw Error(`豆瓣访问冷却中${reason}，请在 ${new Date(row.retryAt).toLocaleTimeString('zh-CN')} 后重试。`);
+    }
+    return row || null;
+}
+
+export async function recordSiteCooldown(retryAt, reason = '') {
+    if (!retryAt && !reason)
+        return;
+    const until = Number.isFinite(retryAt) && retryAt > Date.now() ? retryAt : Date.now() + 60000;
+    await write(['meta'], tx => {
+        tx.objectStore('meta').put({ key: 'cooldown', retryAt: until, reason: String(reason || '').slice(0, 300), at: new Date().toISOString() });
+    });
+}
+
 export function legacyDoubanCircle({ workspace, batches, users, collections }) {
     if (workspace?.kind !== 'real')
         return null;
@@ -72,8 +161,28 @@ export function legacyDoubanCircle({ workspace, batches, users, collections }) {
     return latest ? { ids: [...byBatch.get(latest.id)], at: latest.at, legacy: true } : null;
 }
 
+const RESUME_FLEXIBLE_KEYS = new Set(['budgetLimit', 'delayMs', 'syncMode', 'selfFull', 'selfPageMode', 'isolatedCustom', 'isolatedRecent']);
+
 export const doubanState = {
+    checkCooldown: checkSiteCooldown,
+    recordCooldown: recordSiteCooldown,
+    async saveBudget(checkpoint) {
+        if (!checkpoint)
+            return;
+        await write(['meta'], tx => {
+            tx.objectStore('meta').put({ key: 'budget', ...checkpoint, savedAt: new Date().toISOString() });
+        });
+    },
+    async readCursor(workspace, userId, status) {
+        return readUserCursor(workspace, userId, status);
+    },
+    async saveCursor(cursor) {
+        if (!cursor?.workspace || !cursor?.userId || !cursor?.status)
+            return;
+        await write(['cursors'], tx => { tx.objectStore('cursors').put(cursor); });
+    },
     async start({ account, selfId, settings, resumeId }) {
+        await checkSiteCooldown();
         const workspace = workspaceKey(account);
         const db = await open();
         const old = await request(db.transaction('tasks').objectStore('tasks').get(workspace));
@@ -84,9 +193,12 @@ export const doubanState = {
         if (resumeId) {
             if (old?.id !== resumeId || old.selfId !== selfId || Date.now() - old.startedAt > MAX_TASK_AGE)
                 throw Error('找不到该账号可继续的同步，请开始新的同步。');
-            if (Object.entries(settings).some(([key, value]) => key === 'selectedUsers'
-                ? JSON.stringify(old.settings[key]) !== JSON.stringify(value)
-                : old.settings[key] !== value))
+            if (Object.entries(settings).some(([key, value]) => {
+                if (RESUME_FLEXIBLE_KEYS.has(key)) return false;
+                return key === 'selectedUsers'
+                    ? JSON.stringify(old.settings[key]) !== JSON.stringify(value)
+                    : old.settings[key] !== value;
+            }))
                 throw Error('继续同步需要沿用原任务的范围和设置。');
             return old;
         }
@@ -106,9 +218,13 @@ export const doubanState = {
     async save(task, key, value) {
         await write(['pages'], tx => { tx.objectStore('pages').put({ task: task.id, key, value }); });
     },
-    async pause(task, retryAt) {
-        if (retryAt)
-            await write(['tasks'], tx => { tx.objectStore('tasks').put({ ...task, retryAt }); });
+    async pause(task, retryAt, haltReason = '') {
+        if (!retryAt && !haltReason)
+            return;
+        const next = { ...task };
+        if (retryAt) next.retryAt = retryAt;
+        if (haltReason) next.haltReason = haltReason;
+        await write(['tasks'], tx => { tx.objectStore('tasks').put(next); });
     },
     async finish(task, circle) {
         await write(['tasks', 'pages', 'circles'], async tx => {
@@ -123,6 +239,10 @@ export const doubanState = {
         const task = await request(db.transaction('tasks').objectStore('tasks').get(workspace));
         if (task)
             await this.finish(task);
-        await write(['circles'], tx => { tx.objectStore('circles').delete(workspace); });
+        await write(['circles', 'cursors', 'savedCircles'], async tx => {
+            tx.objectStore('circles').delete(workspace);
+            await removeByWorkspaceIndex(tx.objectStore('cursors'), workspace);
+            await removeByWorkspaceIndex(tx.objectStore('savedCircles'), workspace);
+        });
     },
 };

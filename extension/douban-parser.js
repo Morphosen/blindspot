@@ -309,33 +309,55 @@ export function normalizeDoubanCoverUrl(rawUrl) {
         .replace(/\/view\/subject\/s\/public\//i, '/view/subject/m/public/');
 }
 
-/** Extract album cover URL from a Douban music subject page HTML. */
-export function parseSubjectCover(html) {
+/** Extract album cover URL and global rating/listener count from a Douban music subject page HTML. */
+export function parseSubjectDetails(html) {
     const text = String(html ?? '');
     const og = text.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)?.[1]
         || text.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i)?.[1];
     const mainPic = text.match(/id=["']mainpic["'][\s\S]*?<img[^>]+src=["']([^"']+)["']/i)?.[1];
-    return normalizeDoubanCoverUrl(og || mainPic || '');
+    const cover = normalizeDoubanCoverUrl(og || mainPic || '');
+    const plain = stripNonContent(text);
+    const votesRaw = plain.match(/<span[^>]+property=["']v:votes["'][^>]*>\s*([\d,]+)\s*<\/span>/i)?.[1]
+        || stripTags(plain).match(/([\d,]+)\s*人评价/)?.[1]
+        || stripTags(plain).match(/([\d,]+)\s*人听过/)?.[1];
+    const parsedVotes = votesRaw ? Number(votesRaw.replaceAll(',', '')) : null;
+    const globalCount = Number.isSafeInteger(parsedVotes) && parsedVotes >= 0 ? parsedVotes : null;
+    return { cover, globalCount };
+}
+
+/** Extract album cover URL from a Douban music subject page HTML. */
+export function parseSubjectCover(html) {
+    return parseSubjectDetails(html).cover;
 }
 
 /** Parse one Douban Music collect/wish/do page (mode=list or mode=grid). */
 export function parseCollectionPageHtml(html, status = 'collect') {
     const text = String(html ?? '');
-    const titleText = stripTags(text.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
+    const clean = stripNonContent(text);
+    const titleText = stripTags(clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
     const totalMatch = titleText.match(/\(([\d,]+)\)\s*$/);
     const total = totalMatch ? Number(totalMatch[1].replaceAll(',', '')) : null;
-    const ownerName = titleText.replace(/(?:听过|想听|在听)的音乐\([\d,]+\)\s*$/, '').trim() || null;
+    const ownerName = titleText.replace(/(?:听过|想听|在听)的音乐(?:\([\d,]+\))?\s*$/, '').trim() || null;
+    const pagination = parsePagination(clean);
+    const hasListView = /<ul\b[^>]*class=["'][^"']*\blist-view\b/i.test(clean);
+    const hasGridView = /<div\b[^>]*class=["'][^"']*\bgrid-view\b/i.test(clean);
+    const explicitEmptyTitle = /(?:听过|想听|在听)的音乐\(\s*0\s*\)\s*$/.test(titleText);
 
     const items = [];
     const seen = new Set();
+    let unreadable = 0;
 
     // Detect mode=list (<ul class="list-view"><li id="list123" class="item ...">)
-    if (/<ul class="list-view"/i.test(text)) {
-        const blocks = text.split(/<li id="list\d+" class="item(?:\s+[^"]*)?"[^>]*>/i).slice(1);
+    if (hasListView) {
+        const blocks = clean.split(/<li id="list\d+" class="item(?:\s+[^"]*)?"[^>]*>/i).slice(1);
         for (const block of blocks) {
             const titleBlock = block.match(/<div class="title">([\s\S]*?)<\/div>/i)?.[1] || block;
             const link = titleBlock.match(/href="(?:https?:\/\/music\.douban\.com)?\/subject\/(\d+)\/[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
-            if (!link || seen.has(link[1]))
+            if (!link) {
+                unreadable++;
+                continue;
+            }
+            if (seen.has(link[1]))
                 continue;
             seen.add(link[1]);
             const id = link[1];
@@ -349,16 +371,30 @@ export function parseCollectionPageHtml(html, status = 'collect') {
             const cover = normalizeDoubanCoverUrl(block.match(/<img[^>]+src=["']([^"']+)["']/i)?.[1] || '');
             items.push({ id, title, ...meta, rating, markedOn, ...(cover ? { cover } : {}) });
         }
-        return { mode: 'list', ownerName, total, items, nextStart: parsePaginatorNextStart(text) };
+        return {
+            mode: 'list',
+            ownerName,
+            total,
+            items,
+            unreadable,
+            recognized: true,
+            nextStart: pagination.nextStart,
+            nextInvalid: pagination.nextInvalid,
+            terminal: pagination.terminal,
+        };
     }
 
     // Default mode=grid (<div class="item comment-item" ...>)
-    const blocks = text.split(/<div class="item comment-item"[^>]*>/i).slice(1);
+    const blocks = clean.split(/<div class="item comment-item"[^>]*>/i).slice(1);
     for (const block of blocks) {
         const titleBlock = block.match(/<li class="title">([\s\S]*?)<\/li>/i)?.[1] || '';
         const link = titleBlock.match(/href="(?:https?:\/\/music\.douban\.com)?\/subject\/(\d+)\/[^"]*"[^>]*>([\s\S]*?)<\/a>/i)
             || block.match(/href="(?:https?:\/\/music\.douban\.com)?\/subject\/(\d+)\/[^"]*"[^>]*title="([^"]+)"/i);
-        if (!link || seen.has(link[1]))
+        if (!link) {
+            unreadable++;
+            continue;
+        }
+        if (seen.has(link[1]))
             continue;
         seen.add(link[1]);
         const id = link[1];
@@ -374,5 +410,16 @@ export function parseCollectionPageHtml(html, status = 'collect') {
         const cover = normalizeDoubanCoverUrl(coverRaw);
         items.push({ id, title, ...meta, rating, markedOn, ...(cover ? { cover } : {}) });
     }
-    return { mode: 'grid', ownerName, total, items, nextStart: parsePaginatorNextStart(text) };
+    const recognized = hasGridView || blocks.length > 0 || explicitEmptyTitle;
+    return {
+        mode: 'grid',
+        ownerName,
+        total,
+        items,
+        unreadable,
+        recognized,
+        nextStart: pagination.nextStart,
+        nextInvalid: pagination.nextInvalid,
+        terminal: pagination.terminal || explicitEmptyTitle,
+    };
 }

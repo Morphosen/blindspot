@@ -8,7 +8,7 @@ import { posteriorTopK } from './ratings.js';
 import { labels } from './scopes.js';
 import { prefixRank, acquisitionPlan, verifyPrefixCertificate } from './acquisition.js';
 import { comparePeriods } from './compare.js';
-import { importData, load, restoreArchive, albumListeners, assertWorkspaceVersion, workspaceID } from './db.js';
+import { importData, load, restoreArchive, albumListeners, patchAlbumDetails, assertWorkspaceVersion, workspaceID } from './db.js';
 import { analyze } from './core.js';
 import { synthetic } from './synthetic.js';
 import { fromCSV } from './schema.js';
@@ -39,7 +39,7 @@ self.onmessage = async ({ data: { id, op, args } }) => {
                 delete row.listeners;
             result.workspace = d.workspace;
             let selected = args.options.rosterAt ? new Set(d.workspace.rosterHistory?.find(s => s.at === args.options.rosterAt)?.ids) : null;
-            let active = d.users.filter(u => selected ? selected.has(u.id) || u.id === d.workspace.self : u.active !== false);
+            let active = d.users.filter(u => selected ? selected.has(u.id) || u.id === d.workspace.self : (u.active !== false || (args.options.userIds?.length && args.options.userIds.includes(u.id))));
             result.groups = [...new Set(active.filter(u => u.id !== d.workspace.self).flatMap(labels))].sort();
             result.users = active;
             result.batches = d.batches;
@@ -89,6 +89,9 @@ self.onmessage = async ({ data: { id, op, args } }) => {
         }
         else if (op === 'album-listeners') {
             result = await albumListeners(args.w, args);
+        }
+        else if (op === 'patch-albums') {
+            result = await patchAlbumDetails(args.w, args.updates);
         }
         else if (op === 'export') {
             let d = await load(args.w, { includeInactive: true });

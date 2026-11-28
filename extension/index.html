@@ -184,9 +184,14 @@
           <div class="overview-sub">
             <div class="sub-group">
               <label class="inline-ctrl" id="scopeCircleWrap" hidden>
-                <span>查看圈子</span>
+                <span>当前圈子</span>
                 <select id="scopeCircle" class="leaf-select mini"></select>
               </label>
+              <span id="circleActions" class="circle-actions" hidden>
+                <button type="button" id="extendCircleBtn" class="quiet-btn sm" title="加深或更新该圈子的同步范围">加深/更新</button>
+                <button type="button" id="renameCircleBtn" class="quiet-btn sm" title="重命名该圈子">重命名</button>
+                <button type="button" id="deleteCircleBtn" class="quiet-btn sm" title="删除已保存圈子视图（不删底层数据）">移除</button>
+              </span>
               <label class="inline-ctrl">
                 <span>统计方式</span>
                 <select id="mode" class="leaf-select mini">
@@ -221,7 +226,7 @@
           <div id="highParamsBar" class="contextual-ribbon" hidden>
             <div class="ribbon-summary">
               <div class="ribbon-meta">
-                <span id="highLabel" class="ribbon-label">默认最优 · 综合高分 (TSQR)</span>
+                <span id="highLabel" class="ribbon-label">默认推荐 · 口碑均衡 (TSQR)</span>
                 <span id="highAutoDesc" class="ribbon-desc"></span>
               </div>
               <div class="ribbon-actions">
@@ -264,7 +269,7 @@
                 </select>
               </label>
               <label class="inline-ctrl">
-                <span>名册</span>
+                <span>名册范围（现存标记）</span>
                 <select id="rosterSnapshot" class="leaf-select mini"><option value="">当前名册</option></select>
               </label>
               <label class="paper-check"><input type="checkbox" id="periodUnmarked"><span>仅未标记</span></label>
@@ -278,6 +283,8 @@
                 <div class="drawer-title">基础条件</div>
                 <div class="drawer-fields">
                   <label><span>最少听过人数</span><input id="min" class="leaf-input" type="number" min="1" value="1"></label>
+                  <label><span>发行年份起</span><input id="yearFrom" class="leaf-input" type="number" min="1000" max="2200" placeholder="如：1990"></label>
+                  <label><span>发行年份止</span><input id="yearTo" class="leaf-input" type="number" min="1000" max="2200" placeholder="如：1999"></label>
                   <label><span>条目类型</span><select id="type" class="leaf-select"><option value="">全部类型</option></select></label>
                   <label><span>流派（精确标签）</span><input id="genreFilter" class="leaf-input" placeholder="如：古典、爵士"></label>
                   <label class="paper-check"><input type="checkbox" id="showHidden"><span>显示已隐藏 / 不感兴趣</span></label>
@@ -298,6 +305,16 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <div id="selfEvidenceBanner" class="status-banner" hidden>
+          <span id="selfEvidenceText" class="status-banner-text"></span>
+          <button type="button" id="selfEvidenceBtn" class="quiet-btn sm" hidden>补全本人记录</button>
+        </div>
+
+        <div id="rareNoticeBanner" class="status-banner" hidden>
+          <span id="rareNoticeText" class="status-banner-text"></span>
+          <button type="button" id="rareHydrateBtn" class="quiet-btn sm" hidden>补全本页详情与全站人数</button>
         </div>
 
         <section id="spotlight" class="spotlight-stage" hidden></section>
@@ -389,7 +406,7 @@
             </button>
             <button type="button" class="preset-card" data-preset="custom" aria-pressed="false">
               <div class="preset-card-top"><strong>自选用户</strong></div>
-              <span>自己选 5–30 人，再决定同步多少记录</span>
+              <span>自己选 1–30 人，再决定同步多少记录</span>
             </button>
             <button type="button" class="preset-card" data-preset="all-full" aria-pressed="false">
               <div class="preset-card-top"><strong>全圈完整</strong></div>
@@ -419,7 +436,15 @@
               </label>
               <label class="paper-check"><input id="doubanAllPages" type="checkbox"><span>全部历史</span></label>
             </div>
+            <label class="inline-ctrl"><span>同步策略</span>
+              <select id="doubanSyncMode" class="leaf-select mini">
+                <option value="smart" selected>智能接续（复用已抓进度）</option>
+                <option value="incremental">仅追最新（快速增量）</option>
+                <option value="full-refresh">从头刷新（重抓全量）</option>
+              </select>
+            </label>
           </div>
+          <p id="doubanReuseHint" class="card-desc sync-plan-hint">本人默认全量用列表模式同步（30 条/页，跨圈自动共享），友邻按上方设定读取。</p>
 
           <div class="sync-actions">
             <button type="button" id="doubanSyncBtn" class="seal-btn">开始同步</button>
@@ -447,7 +472,7 @@
               </label>
               <label><span>每次最多请求数</span><input id="doubanBudget" class="leaf-input" type="number" min="2" max="10000" value="400"></label>
               <label><span>请求间隔（毫秒）</span><input id="doubanDelay" class="leaf-input" type="number" min="650" max="10000" value="850"></label>
-              <label class="paper-check"><input type="checkbox" id="doubanSelfWishDo"><span>同时同步本人的想听与在听</span></label>
+              <label class="paper-check"><input type="checkbox" id="doubanSelfWishDo" checked><span>同时同步本人的想听与在听（列表模式全量）</span></label>
             </div>
           </details>
 

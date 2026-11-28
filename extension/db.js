@@ -84,7 +84,7 @@ export async function importData(raw, { sourceText = null, expectedWorkspace = u
             let rosterHistory = rosterUpdate(previous, oldUsers, d);
             if (previous?.rosterAt && d.rosterComplete && previous.rosterAt > d.at)
                 throw Error('拒绝过期友邻名册');
-            if (previous?.rosterComplete && !d.rosterComplete && d.users.some(u => !oldBy.has(u.id) || oldBy.get(u.id).active === false))
+            if (!d.allowExternalUsers && previous?.rosterComplete && !d.rosterComplete && d.users.some(u => !oldBy.has(u.id) || oldBy.get(u.id).active === false))
                 throw Error('完整名册之外的用户：先导入新的完整名册');
             const grouped = new Map();
             for (const c of d.collections) {
@@ -313,4 +313,46 @@ export function assertImportTarget(previous, expected) {
         return;
     }
     assertWorkspaceVersion(previous, expected.revision, expected.generation);
+}
+
+/** Persist hydrated cover/globalCount details atomically on existing workspace albums and bump revision. */
+export async function patchAlbumDetails(w, updates = [], expectedRevision = null, expectedGeneration = null) {
+    if (!Array.isArray(updates) || !updates.length)
+        return null;
+    const db = await openDB(), t = db.transaction(['workspaces', 'albums'], 'readwrite'), p = done(t);
+    let nextWorkspace = null;
+    try {
+        const ws = t.objectStore('workspaces');
+        const workspace = await req(ws.get(w));
+        if (!workspace)
+            throw Error('工作区不存在');
+        if (expectedRevision != null)
+            assertWorkspaceVersion(workspace, expectedRevision, expectedGeneration);
+        const albums = t.objectStore('albums');
+        for (const item of updates) {
+            if (!item || typeof item.id !== 'string')
+                continue;
+            const old = await req(albums.get([w, item.id]));
+            if (!old)
+                continue;
+            const at = item.at || new Date().toISOString();
+            const merged = mergeAlbumMetadata(old, {
+                id: old.id,
+                cover: item.cover ?? old.cover ?? null,
+                globalCount: item.globalCount ?? old.globalCount ?? null,
+            }, w, old.at && old.at > at ? old.at : at);
+            if (item.globalCount != null)
+                merged.globalCountAt = at;
+            albums.put(merged);
+        }
+        nextWorkspace = { ...workspace, revision: (workspace.revision || 0) + 1, updated: new Date().toISOString() };
+        ws.put(nextWorkspace);
+    }
+    catch (e) {
+        try { t.abort(); } catch { }
+        await p.catch(() => { });
+        throw e;
+    }
+    await p;
+    return nextWorkspace;
 }

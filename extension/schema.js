@@ -44,7 +44,15 @@ export function validate(raw) {
                 coverage[t] = u.coverage[t];
             }
         }
-        users.set(uid, { id: uid, name: str(u.name) || uid, group: str(u.group, 100), groups: normalizeGroups(u.groups ?? []), coverage });
+        users.set(uid, {
+            id: uid,
+            name: str(u.name) || uid,
+            group: str(u.group, 100),
+            groups: normalizeGroups(u.groups ?? []),
+            coverage,
+            ...(u.rosterMember === false ? { rosterMember: false } : {}),
+            ...(u.appendMerge === true ? { appendMerge: true } : {}),
+        });
     }
     if (!users.has(self))
         users.set(self, { id: self, name: self, group: '', groups: [], coverage: {} });
@@ -85,7 +93,10 @@ export function validate(raw) {
             throw Error('评分必须 1–5 或 null');
         if (c.status !== 'collect' && rating != null)
             throw Error('仅听过状态允许评分');
-        let k = key(uid, aid), r = { user: uid, album: aid, status: c.status, rating, at, markedOn: c.markedOn == null || c.markedOn === '' ? null : day(c.markedOn) };
+        let recAt = c.at != null ? date(c.at) : at;
+        if (Date.parse(recAt) > Date.parse(at) + 60000)
+            throw Error('单条观察时间晚于批次观察时间');
+        let k = key(uid, aid), r = { user: uid, album: aid, status: c.status, rating, at: recAt, markedOn: c.markedOn == null || c.markedOn === '' ? null : day(c.markedOn) };
         if (r.markedOn && r.markedOn > maxMarkDay)
             throw Error('标记日期晚于观察日（含时区容差）');
         let old = collections.get(k);
@@ -98,7 +109,7 @@ export function validate(raw) {
             throw Error('失败范围不能同时声明有效记录');
         users.get(uid).coverage[c.status] ??= 'partial';
     }
-    return { schema: 1, account, kind, self, at, rosterComplete: raw.rosterComplete === true, users: [...users.values()], albums: [...albums.values()], collections: [...collections.values()], source: str(raw.source) || 'local-file' };
+    return { schema: 1, account, kind, self, at, rosterComplete: raw.rosterComplete === true, allowExternalUsers: raw.allowExternalUsers === true, users: [...users.values()], albums: [...albums.values()], collections: [...collections.values()], source: str(raw.source) || 'local-file' };
 }
 export function fromCSV(text, { account, self, at }) {
     const rows = parseCSV(text), us = new Map(), as = new Map(), collections = [];

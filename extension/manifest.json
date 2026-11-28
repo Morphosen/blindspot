@@ -15,7 +15,7 @@
     "rule_resources": [
       {
         "id": "douban_covers",
-        "enabled": true,
+        "enabled": false,
         "path": "rules_covers.json"
       }
     ]
@@ -24,7 +24,8 @@
     "default_title": "打开 Blindspot"
   },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'self' https://www.douban.com https://music.douban.com; img-src 'self' data: blob: https://*.doubanio.com; style-src 'self'; font-src 'self'; base-uri 'none'; frame-src 'none'"

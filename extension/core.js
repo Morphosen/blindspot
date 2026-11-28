@@ -93,7 +93,10 @@ export function canonical(id, aliases = {}) {
     return id;
 }
 export function analyze(data, opts = {}) {
-    data = opts.rosterAt ? cohort(data, opts.rosterAt) : { ...data, users: data.users.filter(u => u.active !== false) };
+    data = opts.rosterAt ? cohort(data, opts.rosterAt) : {
+        ...data,
+        users: data.users.filter(u => u.active !== false || (opts.userIds?.length && opts.userIds.includes(u.id))),
+    };
     const { workspace: w, users, albums, collections, prefs = [] } = data;
     const alias = Object.fromEntries(prefs.filter(p => p.alias).map(p => [p.album, p.alias]));
     const scoped = scopedOptions(opts), all = users.filter(u => u.id !== w.self && matchesUser(u, scoped));
@@ -146,7 +149,7 @@ export function analyze(data, opts = {}) {
     function get(id) {
         let a = rows.get(id);
         if (!a) {
-            a = { id, album: meta.get(id) || { id, title: id }, versions: versions.get(id) || [id], merged: versions.has(id) ? new Map() : null, L: 0, extra: 0, neg: 0, rated: 0, sum: 0, sq: 0, hist: [0, 0, 0, 0, 0], discovery: 0, periodL: 0, periodExtra: 0, periodFullUnknown: 0, periodUnknownDates: 0, relativeSum: 0, relativeN: 0, rareFiveSum: 0, listeners: keepListeners ? [] : null };
+            a = { id, album: meta.get(id) || { id, title: id }, versions: versions.get(id) || [id], merged: versions.has(id) ? new Map() : null, L: 0, extra: 0, stalePositive: 0, neg: 0, rated: 0, sum: 0, sq: 0, hist: [0, 0, 0, 0, 0], discovery: 0, periodL: 0, periodExtra: 0, periodFullUnknown: 0, periodUnknownDates: 0, periodRated: 0, periodSum: 0, periodHist: [0, 0, 0, 0, 0], relativeSum: 0, relativeN: 0, rareFiveSum: 0, listeners: keepListeners ? [] : null };
             rows.set(id, a);
         }
         return a;
@@ -156,6 +159,9 @@ export function analyze(data, opts = {}) {
         let isFull = full.has(c.user);
         if (!isFull)
             a.extra++;
+        const uLastAt = byUser.get(c.user)?.lastAt;
+        if (!isFull && c.at && uLastAt && c.at < uLastAt)
+            a.stalePositive++;
         if (discoverySet.has(c.user))
             a.discovery++;
         if (a.listeners)
@@ -180,6 +186,11 @@ export function analyze(data, opts = {}) {
                 a.periodL++;
                 if (!isFull)
                     a.periodExtra++;
+                if (c.rating != null) {
+                    a.periodRated++;
+                    a.periodSum += c.rating;
+                    a.periodHist[c.rating - 1]++;
+                }
             }
             else if (unknown) {
                 a.periodUnknownDates++;
@@ -262,7 +273,9 @@ export function analyze(data, opts = {}) {
         const avg = rated ? sum / rated : null;
         const personalRating = o?.ratings.sort((a, b) => b.at.localeCompare(a.at) || a.album.localeCompare(b.album))[0]?.rating ?? null;
         const global = a.versions.length === 1 ? a.album.globalCount ?? null : null, pr = preference.get(a.id) || {};
-        const row = { id: a.id, ...a.album, ...(temporal ? { periodL: a.periodL, periodU: Math.min(U, a.periodL + N - full.size - a.periodExtra + a.periodFullUnknown), periodUnknownDates: a.periodUnknownDates, releaseClass: releaseClass(a.album, temporal.from, temporal.to) } : {}), versions: a.versions, L, U, known, rated, avg, five, fiveRatio: rated ? five / rated : null, bayes: rated ? (sum + 5 * prior) / (rated + 5) : null, sd: rated ? Math.sqrt(Math.max(0, sq / rated - avg * avg)) : null, polar: rated ? Math.min(low, high) / rated : null, hist, personalRating, gap: personalRating != null && avg != null ? Math.abs(personalRating - avg) : null, ownState, excluded: !!o && exclude.some(t => o.states.has(t)), globalCount: global, ...((Object.hasOwn(a.album, 'globalCountAt') || a.album.at) ? { globalCountAt: global == null ? null : a.album.globalCountAt ?? a.album.at ?? null } : {}), share: global > 0 && L <= global ? L / global : null, globalInconsistent: global != null && global < L, coverage: N ? L / N : 0, estimate: canEstimate ? N * L / s : null, flags: pr.flags || {} };
+        const excluded = !!o && exclude.some(t => o.states.has(t));
+        const ownEvidence = excluded ? 'known_excluded' : selfComplete ? 'confirmed_unmarked' : 'unverified';
+        const row = { id: a.id, ...a.album, ...(temporal ? { periodL: a.periodL, periodU: Math.min(U, a.periodL + N - full.size - a.periodExtra + a.periodFullUnknown), periodUnknownDates: a.periodUnknownDates, periodRated: a.periodRated, periodAvg: a.periodRated ? a.periodSum / a.periodRated : null, periodHist: a.periodHist, releaseClass: releaseClass(a.album, temporal.from, temporal.to) } : {}), versions: a.versions, L, U, known, stalePositive: a.stalePositive, rated, avg, five, fiveRatio: rated ? five / rated : null, bayes: rated ? (sum + 5 * prior) / (rated + 5) : null, sd: rated ? Math.sqrt(Math.max(0, sq / rated - avg * avg)) : null, polar: rated ? Math.min(low, high) / rated : null, hist, personalRating, gap: personalRating != null && avg != null ? Math.abs(personalRating - avg) : null, ownState, ownEvidence, excluded, globalCount: global, ...((Object.hasOwn(a.album, 'globalCountAt') || a.album.at) ? { globalCountAt: global == null ? null : a.album.globalCountAt ?? a.album.at ?? null } : {}), share: global > 0 && L <= global ? L / global : null, globalInconsistent: global != null && global < L, coverage: N ? L / N : 0, estimate: canEstimate ? N * L / s : null, flags: pr.flags || {} };
         Object.assign(row, ratingMetrics(hist, modelPrior));
         row.quality = qualityScore(rated, sum, opts.qualityBudget ?? .5);
         row.targetQuality = targetQualityScore(rated, sum, N, target.targetRatio, target.referenceRating);
@@ -301,8 +314,18 @@ export function analyze(data, opts = {}) {
         for (const t of STATES)
             if (o.states.has(t))
                 ownCounts[t]++;
+    const selfEvidence = {
+        complete: selfComplete,
+        exclude,
+        missing: exclude.filter(t => !scopeFull(self, t)),
+        states: Object.fromEntries(STATES.map(t => [t, {
+            coverage: self?.coverage?.[t] ?? 'unknown',
+            at: self?.coverageAt?.[t] ?? null,
+            count: ownCounts[t],
+        }])),
+    };
     const times = [...new Set(users.flatMap(u => Object.values(u.coverageAt || {})))].filter(Boolean).sort();
-    return { rows: out, period: temporal ? { from: temporal.from, to: temporal.to, dated: temporal.dated, unknownDates: temporal.unknownDates, rosterAt: opts.rosterAt || null } : null, N, s, selectedIds: requested, completeIds: [...full], discoveryN, candidateCount, full: full.size, failures, canEstimate, selfComplete, rosterComplete: scopeComplete, qualityBudget: opts.qualityBudget ?? .5, target, priorModel: modelPrior, priorFit: fitted, scope: { userIds: opts.userIds ?? null, groups: opts.groups ?? null, group: opts.group || null, genre: opts.genre || null }, ownCounts, ownSize: own.size, unseen: N - full.size, prior, observedTop: observedTop.slice(0, 100).map(r => ({ id: r.id, L: r.L, ownState: r.ownState })), timeRange: [times[0] || null, times.at(-1) || null], eligible: eligible.length };
+    return { rows: out, period: temporal ? { from: temporal.from, to: temporal.to, dated: temporal.dated, unknownDates: temporal.unknownDates, rosterAt: opts.rosterAt || null } : null, N, s, selectedIds: requested, completeIds: [...full], discoveryN, candidateCount, full: full.size, failures, canEstimate, selfComplete, selfEvidence, rosterComplete: scopeComplete, qualityBudget: opts.qualityBudget ?? .5, target, priorModel: modelPrior, priorFit: fitted, scope: { userIds: opts.userIds ?? null, groups: opts.groups ?? null, group: opts.group || null, genre: opts.genre || null }, ownCounts, ownSize: own.size, unseen: N - full.size, prior, observedTop: observedTop.slice(0, 100).map(r => ({ id: r.id, L: r.L, ownState: r.ownState })), timeRange: [times[0] || null, times.at(-1) || null], eligible: eligible.length };
 }
 export function ranking(rows, { view = 'miss', sort = view === 'period' ? 'periodL' : 'L', min = 1, minRated = 0, search = '', type = '', showHidden = false, flags = '', globalMax = 10000, release = '', onlyUnmarked = false, yearFrom = null, yearTo = null } = {}) {
     let q = search.toLocaleLowerCase().trim();
@@ -322,7 +345,7 @@ export function ranking(rows, { view = 'miss', sort = view === 'period' ? 'perio
             return 1;
         if (vy == null && vx != null)
             return -1;
-        return (vx == null ? 0 : direction * (vx - vy)) || (k === 'targetQuality' ? (y.avg ?? 0) - (x.avg ?? 0) : view === 'period' ? y.periodL - x.periodL : y.L - x.L) || x.id.localeCompare(y.id);
+        return (vx == null ? 0 : direction * (vx - vy)) || (k === 'targetQuality' || k === 'periodAvg' ? (y.avg ?? 0) - (x.avg ?? 0) : view === 'period' ? y.periodL - x.periodL : y.L - x.L) || x.id.localeCompare(y.id);
     });
 }
 export function certify(rows, k, unseen) {
