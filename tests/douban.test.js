@@ -823,4 +823,12 @@ test('regression suite for self-full decoupling, pagination proofs, response val
     assert.equal(analyzed.rows[0].periodAvg, 1);
     assert.equal(analyzed.rows[0].periodRated, 1);
     assert.equal(ranking(analyzed.rows, { view: 'miss', yearFrom: 1990, yearTo: 1999 }).length, 0);
+
+    // Upgrade resilience: background.js guards SW listeners, douban-state.js guards onblocked/onversionchange/unified resume.
+    const bgSrc = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
+    const stSrc = readFileSync(new URL('../extension/douban-state.js', import.meta.url), 'utf8');
+    assert.ok(bgSrc.includes("typeof window === 'undefined'"));
+    assert.ok(stSrc.includes('req.onblocked'));
+    assert.ok(stSrc.includes('db.onversionchange'));
+    assert.ok(stSrc.includes("'unified'"));
 });

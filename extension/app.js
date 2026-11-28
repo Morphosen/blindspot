@@ -496,7 +496,8 @@ function selectPendingTask(tasks, workspace) {
 
 async function loadDoubanControls(circleMode) {
     const workspace = workspaceList.find(w => w.id === current);
-    const tasks = await pendingDoubanTasks().catch(() => []);
+    let stateError = null;
+    const tasks = await pendingDoubanTasks().catch(err => { stateError ??= err; return []; });
     allPendingTasks = tasks;
     pendingSync = selectPendingTask(tasks, workspace);
     if (!syncFormTouched && pendingSync)
@@ -504,11 +505,15 @@ async function loadDoubanControls(circleMode) {
     const wanted = circleMode ?? $('scopeCircle').value;
     const standalone = workspace?.account === customDoubanAccount(workspace?.self)
         || workspace?.account === recentDoubanAccount(workspace?.self);
-    savedCirclesList = workspace?.kind === 'real' ? await listSavedCircles(current).catch(() => []) : [];
+    savedCirclesList = !stateError && workspace?.kind === 'real'
+        ? await listSavedCircles(current).catch(err => { stateError ??= err; return []; })
+        : [];
     const cursorWorkspace = workspace?.kind === 'real' ? current : '';
-    accountCursors = cursorWorkspace ? await listUserCursors(cursorWorkspace).catch(() => []) : [];
-    recentCircle = workspace?.kind === 'real' && !standalone && !savedCirclesList.length
-        ? (await savedDoubanCircle(current).catch(() => null)) ?? (await call('douban-circle', { w: current }).catch(() => null))
+    accountCursors = !stateError && cursorWorkspace
+        ? await listUserCursors(cursorWorkspace).catch(err => { stateError ??= err; return []; })
+        : [];
+    recentCircle = !stateError && workspace?.kind === 'real' && !standalone && !savedCirclesList.length
+        ? (await savedDoubanCircle(current).catch(err => { stateError ??= err; return null; })) ?? (await call('douban-circle', { w: current }).catch(() => null))
         : null;
     const circleOptions = [
         ['all', '全部关注'],
@@ -525,6 +530,8 @@ async function loadDoubanControls(circleMode) {
     updateReusePreview();
     if (doubanPreset === 'custom')
         await loadDoubanPeople();
+    if (stateError)
+        notice(stateError.message || String(stateError), true);
 }
 
 async function workspaces(preferred = '', preserveScope = false, circleMode) {
@@ -546,7 +553,12 @@ async function workspaces(preferred = '', preserveScope = false, circleMode) {
     localStorage.setItem('blindspot-workspace', current);
     if (ws.find(w => w.id === current)?.kind === 'real')
         $('mode').value = 'all';
-    await loadDoubanControls(circleMode);
+    try {
+        await loadDoubanControls(circleMode);
+    }
+    catch (err) {
+        notice(err.message || String(err), true);
+    }
     if (current)
         await refresh();
     else
@@ -1689,10 +1701,16 @@ $('workspace').onchange = () => run(async () => {
     localStorage.setItem('blindspot-workspace', current);
     if (workspaceList.find(w => w.id === current)?.kind === 'real')
         $('mode').value = 'all';
-    await loadDoubanControls('all');
+    let controlsErr = null;
+    try {
+        await loadDoubanControls('all');
+    }
+    catch (err) {
+        controlsErr = err;
+    }
     if (current)
         await refresh();
-    notice();
+    notice(controlsErr ? (controlsErr.message || String(controlsErr)) : '', Boolean(controlsErr));
 });
 
 $('scopeCircle').onchange = () => run(async () => {
@@ -2505,40 +2523,47 @@ function runDoubanSync(resume) {
 async function performDoubanSync(resume) {
     try {
         const int = (id, min, max) => Math.trunc(numericInput(id, min, max));
-        if (resume)
-            hydrateSyncFormFromSettings(resume.settings);
-        else
-            persistDoubanPreferences();
-        const custom = !resume && doubanPreset === 'custom';
-        const selectedUsers = custom ? selectedDoubanPeople() : null;
-        const explicitAccount = $('doubanAccount').value.trim();
-        const opts = resume ? {
-            ...resume.settings,
-            budgetLimit: Math.max(resume.settings.budgetLimit || 500, recommendedDoubanBudget(resume.settings), int('doubanBudget', 2, 10000)),
-            authorized: true,
-            resumeId: resume.id,
-            selfId: resume.selfId,
-            account: resume.account,
-            syncMode: $('doubanSyncMode').value,
-        } : {
-            authorized: true,
-            unified: !explicitAccount,
-            selfId: $('doubanSelf').value.trim() || (custom ? pickerOwner : ''),
-            account: explicitAccount || 'auto',
-            contactLimit: custom || doubanPreset === 'all-full' ? 0 : int('doubanContactLimit', 1, 2000),
-            maxPagesPerStatus: doubanPreset === 'all-full' || $('doubanAllPages').checked ? 0 : int('doubanMaxPages', 1, 2000),
-            fullRoster: doubanPreset === 'all-full',
-            selfFull: true,
-            selfPageMode: 'list',
-            syncMode: $('doubanSyncMode').value,
-            ...(selectedUsers ? { selectedUsers } : {}),
-            pageMode: $('doubanPageMode').value,
-            budgetLimit: int('doubanBudget', 2, 10000),
-            delayMs: int('doubanDelay', MIN_DELAY_MS, 10000),
-            includeSelfWishDo: $('doubanSelfWishDo').checked,
-        };
-        if (resume?.retryAt > Date.now())
-            throw Error(`请在 ${new Date(resume.retryAt).toLocaleTimeString('zh-CN')} 后再继续同步。`);
+        let opts;
+        try {
+            if (resume)
+                hydrateSyncFormFromSettings(resume.settings);
+            else
+                persistDoubanPreferences();
+            const custom = !resume && doubanPreset === 'custom';
+            const selectedUsers = custom ? selectedDoubanPeople() : null;
+            const explicitAccount = $('doubanAccount').value.trim();
+            opts = resume ? {
+                ...resume.settings,
+                budgetLimit: Math.max(resume.settings.budgetLimit || 500, recommendedDoubanBudget(resume.settings), int('doubanBudget', 2, 10000)),
+                authorized: true,
+                resumeId: resume.id,
+                selfId: resume.selfId,
+                account: resume.account,
+                syncMode: $('doubanSyncMode').value,
+            } : {
+                authorized: true,
+                unified: !explicitAccount,
+                selfId: $('doubanSelf').value.trim() || (custom ? pickerOwner : ''),
+                account: explicitAccount || 'auto',
+                contactLimit: custom || doubanPreset === 'all-full' ? 0 : int('doubanContactLimit', 1, 2000),
+                maxPagesPerStatus: doubanPreset === 'all-full' || $('doubanAllPages').checked ? 0 : int('doubanMaxPages', 1, 2000),
+                fullRoster: doubanPreset === 'all-full',
+                selfFull: true,
+                selfPageMode: 'list',
+                syncMode: $('doubanSyncMode').value,
+                ...(selectedUsers ? { selectedUsers } : {}),
+                pageMode: $('doubanPageMode').value,
+                budgetLimit: int('doubanBudget', 2, 10000),
+                delayMs: int('doubanDelay', MIN_DELAY_MS, 10000),
+                includeSelfWishDo: $('doubanSelfWishDo').checked,
+            };
+            if (resume?.retryAt > Date.now())
+                throw Error(`请在 ${new Date(resume.retryAt).toLocaleTimeString('zh-CN')} 后再继续同步。`);
+        }
+        catch (err) {
+            $('doubanSyncOutput').textContent = '同步未启动：' + (err.message || String(err));
+            throw err;
+        }
         doubanAbort = new AbortController();
         updateSyncActions();
         $('doubanStopBtn').disabled = false;

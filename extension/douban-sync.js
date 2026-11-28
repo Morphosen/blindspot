@@ -99,6 +99,9 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
         }
     }
 
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
+    const budgetLimit = Number.isSafeInteger(options.budgetLimit) && options.budgetLimit >= 1 ? options.budgetLimit : 400;
+    onProgress({ stage: 'self', message: '正在检查同步状态与冷却窗口…', used: 0, limit: budgetLimit });
     await deps.state?.checkCooldown?.();
 
     const requestedAccount = String(options.account || '').trim();
@@ -107,7 +110,6 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
 
     const contactLimit = Number.isSafeInteger(options.contactLimit) && options.contactLimit >= 0 ? options.contactLimit : 10;
     const maxPagesPerStatus = Number.isSafeInteger(options.maxPagesPerStatus) && options.maxPagesPerStatus >= 0 ? options.maxPagesPerStatus : DEFAULT_RECENT_PAGES;
-    const budgetLimit = Number.isSafeInteger(options.budgetLimit) && options.budgetLimit >= 1 ? options.budgetLimit : 400;
     const requestedDelay = Number.isFinite(options.delayMs) && options.delayMs >= 0 ? options.delayMs : DEFAULT_DELAY_MS;
     const delayMs = deps.fetch ? requestedDelay : Math.max(MIN_DELAY_MS, requestedDelay);
     const pageMode = options.pageMode === 'list' ? 'list' : 'grid';
@@ -121,7 +123,6 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
     const useUnified = options.unified === true;
     const selectedUsers = explicitUsers(options.selectedUsers);
     const signal = options.signal;
-    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
 
     let checkpoint = null;
     const budget = new EvidenceBudget({ limit: budgetLimit });

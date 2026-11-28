@@ -8,22 +8,53 @@ let opening;
 
 function open() {
     return opening ??= new Promise((resolve, reject) => {
+        let settled = false;
+        const fail = err => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            opening = undefined;
+            reject(err);
+        };
+        const timer = setTimeout(() => {
+            fail(Error('同步状态库响应超时，如有旧 Blindspot 标签页未关闭，请关闭旧标签页后刷新。'));
+        }, 3000);
         const req = indexedDB.open('blindspot-douban-sync', 2);
+        req.onblocked = () => {
+            fail(Error('同步状态库升级被其他旧 Blindspot 标签页阻塞，请关闭其他旧标签页后刷新本页。'));
+        };
         req.onupgradeneeded = e => {
             const db = req.result;
             if (e.oldVersion < 1) {
-                db.createObjectStore('tasks', { keyPath: 'workspace' });
-                db.createObjectStore('circles', { keyPath: 'workspace' });
-                db.createObjectStore('pages', { keyPath: ['task', 'key'] }).createIndex('task', 'task');
+                if (!db.objectStoreNames.contains('tasks'))
+                    db.createObjectStore('tasks', { keyPath: 'workspace' });
+                if (!db.objectStoreNames.contains('circles'))
+                    db.createObjectStore('circles', { keyPath: 'workspace' });
+                if (!db.objectStoreNames.contains('pages'))
+                    db.createObjectStore('pages', { keyPath: ['task', 'key'] }).createIndex('task', 'task');
             }
             if (e.oldVersion < 2) {
-                db.createObjectStore('cursors', { keyPath: ['workspace', 'userId', 'status'] }).createIndex('workspace', 'workspace');
-                db.createObjectStore('savedCircles', { keyPath: ['workspace', 'id'] }).createIndex('workspace', 'workspace');
-                db.createObjectStore('meta', { keyPath: 'key' });
+                if (!db.objectStoreNames.contains('cursors'))
+                    db.createObjectStore('cursors', { keyPath: ['workspace', 'userId', 'status'] }).createIndex('workspace', 'workspace');
+                if (!db.objectStoreNames.contains('savedCircles'))
+                    db.createObjectStore('savedCircles', { keyPath: ['workspace', 'id'] }).createIndex('workspace', 'workspace');
+                if (!db.objectStoreNames.contains('meta'))
+                    db.createObjectStore('meta', { keyPath: 'key' });
             }
         };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => { opening = undefined; reject(req.error); };
+        req.onsuccess = () => {
+            const db = req.result;
+            if (settled) {
+                db.close();
+                return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            db.onversionchange = () => { db.close(); opening = undefined; };
+            db.onclose = () => { opening = undefined; };
+            resolve(db);
+        };
+        req.onerror = () => { fail(req.error || Error('无法打开本机同步状态库')); };
     });
 }
 
@@ -161,7 +192,7 @@ export function legacyDoubanCircle({ workspace, batches, users, collections }) {
     return latest ? { ids: [...byBatch.get(latest.id)], at: latest.at, legacy: true } : null;
 }
 
-const RESUME_FLEXIBLE_KEYS = new Set(['budgetLimit', 'delayMs', 'syncMode', 'selfFull', 'selfPageMode', 'isolatedCustom', 'isolatedRecent']);
+const RESUME_FLEXIBLE_KEYS = new Set(['budgetLimit', 'delayMs', 'syncMode', 'selfFull', 'selfPageMode', 'isolatedCustom', 'isolatedRecent', 'unified']);
 
 export const doubanState = {
     checkCooldown: checkSiteCooldown,

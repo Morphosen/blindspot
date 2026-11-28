@@ -24,10 +24,12 @@ export async function ensureScopedCoverRefererRule() {
     catch { }
 }
 
-if (globalThis.chrome?.action?.onClicked)
-    chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: chrome.runtime.getURL('index.html') }));
-if (globalThis.chrome?.runtime?.onInstalled)
-    chrome.runtime.onInstalled.addListener(() => { ensureScopedCoverRefererRule(); });
-if (globalThis.chrome?.runtime?.onStartup)
-    chrome.runtime.onStartup.addListener(() => { ensureScopedCoverRefererRule(); });
-ensureScopedCoverRefererRule();
+if (typeof window === 'undefined') {
+    if (globalThis.chrome?.action?.onClicked)
+        chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: chrome.runtime.getURL('index.html') }));
+    if (globalThis.chrome?.runtime?.onInstalled)
+        chrome.runtime.onInstalled.addListener(() => { ensureScopedCoverRefererRule(); });
+    if (globalThis.chrome?.runtime?.onStartup)
+        chrome.runtime.onStartup.addListener(() => { ensureScopedCoverRefererRule(); });
+    ensureScopedCoverRefererRule();
+}
