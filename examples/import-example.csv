@@ -1,0 +1,4 @@
+user_id,album_id,status,rating,user_name,group,title,artist,year,genre,type,global_count,marked_on,release_date
+friend-a,example-1,collect,5,Example A,Jazz,Sample Album,Synthetic Artist,1998,Jazz,Album,,2025-11-01,1998
+friend-b,example-1,collect,,Example B,Rock,Sample Album,Synthetic Artist,1998,Jazz,Album,,,1998
+me,example-2,wish,,,,Example EP,Synthetic Artist,2001,Rock,EP,,,2001

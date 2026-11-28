@@ -1,0 +1,422 @@
+{
+  "format": "blindspot-sorted-pages-v1",
+  "kind": "demo",
+  "meta": {
+    "total": 90,
+    "pageSize": 15,
+    "snapshot": "demo-boundary",
+    "sortedDescending": true,
+    "frozen": true
+  },
+  "hints": {
+    "5": 12,
+    "4": 41,
+    "3": 61,
+    "2": 69,
+    "1": 73
+  },
+  "pages": [
+    {
+      "index": 0,
+      "snapshot": "demo-boundary",
+      "total": 90,
+      "records": [
+        {
+          "album": "a0",
+          "rating": 5
+        },
+        {
+          "album": "a1",
+          "rating": 5
+        },
+        {
+          "album": "a2",
+          "rating": 5
+        },
+        {
+          "album": "a3",
+          "rating": 5
+        },
+        {
+          "album": "a4",
+          "rating": 5
+        },
+        {
+          "album": "a5",
+          "rating": 5
+        },
+        {
+          "album": "a6",
+          "rating": 5
+        },
+        {
+          "album": "a7",
+          "rating": 5
+        },
+        {
+          "album": "a8",
+          "rating": 5
+        },
+        {
+          "album": "a9",
+          "rating": 5
+        },
+        {
+          "album": "a10",
+          "rating": 5
+        },
+        {
+          "album": "a11",
+          "rating": 5
+        },
+        {
+          "album": "a12",
+          "rating": 5
+        },
+        {
+          "album": "a13",
+          "rating": 5
+        },
+        {
+          "album": "a14",
+          "rating": 4
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "snapshot": "demo-boundary",
+      "total": 90,
+      "records": [
+        {
+          "album": "a15",
+          "rating": 4
+        },
+        {
+          "album": "a16",
+          "rating": 4
+        },
+        {
+          "album": "a17",
+          "rating": 4
+        },
+        {
+          "album": "a18",
+          "rating": 4
+        },
+        {
+          "album": "a19",
+          "rating": 4
+        },
+        {
+          "album": "a20",
+          "rating": 4
+        },
+        {
+          "album": "a21",
+          "rating": 4
+        },
+        {
+          "album": "a22",
+          "rating": 4
+        },
+        {
+          "album": "a23",
+          "rating": 4
+        },
+        {
+          "album": "a24",
+          "rating": 4
+        },
+        {
+          "album": "a25",
+          "rating": 4
+        },
+        {
+          "album": "a26",
+          "rating": 4
+        },
+        {
+          "album": "a27",
+          "rating": 4
+        },
+        {
+          "album": "a28",
+          "rating": 4
+        },
+        {
+          "album": "a29",
+          "rating": 4
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "snapshot": "demo-boundary",
+      "total": 90,
+      "records": [
+        {
+          "album": "a30",
+          "rating": 4
+        },
+        {
+          "album": "a31",
+          "rating": 4
+        },
+        {
+          "album": "a32",
+          "rating": 4
+        },
+        {
+          "album": "a33",
+          "rating": 4
+        },
+        {
+          "album": "a34",
+          "rating": 4
+        },
+        {
+          "album": "a35",
+          "rating": 4
+        },
+        {
+          "album": "a36",
+          "rating": 4
+        },
+        {
+          "album": "a37",
+          "rating": 4
+        },
+        {
+          "album": "a38",
+          "rating": 4
+        },
+        {
+          "album": "a39",
+          "rating": 4
+        },
+        {
+          "album": "a40",
+          "rating": 3
+        },
+        {
+          "album": "a41",
+          "rating": 3
+        },
+        {
+          "album": "a42",
+          "rating": 3
+        },
+        {
+          "album": "a43",
+          "rating": 3
+        },
+        {
+          "album": "a44",
+          "rating": 3
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "snapshot": "demo-boundary",
+      "total": 90,
+      "records": [
+        {
+          "album": "a45",
+          "rating": 3
+        },
+        {
+          "album": "a46",
+          "rating": 3
+        },
+        {
+          "album": "a47",
+          "rating": 3
+        },
+        {
+          "album": "a48",
+          "rating": 3
+        },
+        {
+          "album": "a49",
+          "rating": 3
+        },
+        {
+          "album": "a50",
+          "rating": 3
+        },
+        {
+          "album": "a51",
+          "rating": 3
+        },
+        {
+          "album": "a52",
+          "rating": 3
+        },
+        {
+          "album": "a53",
+          "rating": 3
+        },
+        {
+          "album": "a54",
+          "rating": 3
+        },
+        {
+          "album": "a55",
+          "rating": 3
+        },
+        {
+          "album": "a56",
+          "rating": 3
+        },
+        {
+          "album": "a57",
+          "rating": 3
+        },
+        {
+          "album": "a58",
+          "rating": 3
+        },
+        {
+          "album": "a59",
+          "rating": 3
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "snapshot": "demo-boundary",
+      "total": 90,
+      "records": [
+        {
+          "album": "a60",
+          "rating": 3
+        },
+        {
+          "album": "a61",
+          "rating": 2
+        },
+        {
+          "album": "a62",
+          "rating": 2
+        },
+        {
+          "album": "a63",
+          "rating": 2
+        },
+        {
+          "album": "a64",
+          "rating": 2
+        },
+        {
+          "album": "a65",
+          "rating": 2
+        },
+        {
+          "album": "a66",
+          "rating": 2
+        },
+        {
+          "album": "a67",
+          "rating": 2
+        },
+        {
+          "album": "a68",
+          "rating": 2
+        },
+        {
+          "album": "a69",
+          "rating": 2
+        },
+        {
+          "album": "a70",
+          "rating": 1
+        },
+        {
+          "album": "a71",
+          "rating": 1
+        },
+        {
+          "album": "a72",
+          "rating": 1
+        },
+        {
+          "album": "a73",
+          "rating": null
+        },
+        {
+          "album": "a74",
+          "rating": null
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "snapshot": "demo-boundary",
+      "total": 90,
+      "records": [
+        {
+          "album": "a75",
+          "rating": null
+        },
+        {
+          "album": "a76",
+          "rating": null
+        },
+        {
+          "album": "a77",
+          "rating": null
+        },
+        {
+          "album": "a78",
+          "rating": null
+        },
+        {
+          "album": "a79",
+          "rating": null
+        },
+        {
+          "album": "a80",
+          "rating": null
+        },
+        {
+          "album": "a81",
+          "rating": null
+        },
+        {
+          "album": "a82",
+          "rating": null
+        },
+        {
+          "album": "a83",
+          "rating": null
+        },
+        {
+          "album": "a84",
+          "rating": null
+        },
+        {
+          "album": "a85",
+          "rating": null
+        },
+        {
+          "album": "a86",
+          "rating": null
+        },
+        {
+          "album": "a87",
+          "rating": null
+        },
+        {
+          "album": "a88",
+          "rating": null
+        },
+        {
+          "album": "a89",
+          "rating": null
+        }
+      ]
+    }
+  ]
+}

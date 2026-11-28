@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Blindspot · 音乐盲区",
+  "version": "0.6.0",
+  "description": "本地优先的友邻音乐发现工具。支持在已授权本地会话中同步豆瓣关注圈与本地档案分析。",
+  "permissions": [
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "https://www.douban.com/*",
+    "https://music.douban.com/*",
+    "https://*.doubanio.com/*"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "douban_covers",
+        "enabled": true,
+        "path": "rules_covers.json"
+      }
+    ]
+  },
+  "action": {
+    "default_title": "打开 Blindspot"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'self' https://www.douban.com https://music.douban.com; img-src 'self' data: blob: https://*.doubanio.com; style-src 'self'; font-src 'self'; base-uri 'none'; frame-src 'none'"
+  }
+}

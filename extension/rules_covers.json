@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://music.douban.com/"
+        }
+      ]
+    },
+    "condition": {
+      "requestDomains": ["doubanio.com"],
+      "resourceTypes": ["image"]
+    }
+  }
+]

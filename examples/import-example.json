@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "kind": "demo",
+  "account": "example",
+  "self": "me",
+  "observedAt": "2026-01-01T00:00:00Z",
+  "rosterComplete": true,
+  "source": "synthetic-example",
+  "users": [
+    {
+      "id": "me",
+      "coverage": {
+        "collect": "complete",
+        "wish": "complete",
+        "do": "complete"
+      }
+    },
+    {
+      "id": "a",
+      "group": "Jazz",
+      "coverage": {
+        "collect": "complete"
+      }
+    },
+    {
+      "id": "b",
+      "group": "Jazz",
+      "coverage": {
+        "collect": "complete"
+      }
+    },
+    {
+      "id": "c",
+      "group": "Rock",
+      "coverage": {
+        "collect": "failed"
+      }
+    }
+  ],
+  "albums": [
+    {
+      "id": "s1",
+      "title": "Moss Archive",
+      "artist": "Synthetic Artist",
+      "year": 1998,
+      "type": "Album",
+      "globalCount": 100,
+      "releaseDate": "1998-05"
+    },
+    {
+      "id": "s2",
+      "title": "Static Signal",
+      "artist": "Synthetic Artist",
+      "year": 2001,
+      "type": "EP"
+    }
+  ],
+  "collections": [
+    {
+      "user": "a",
+      "album": "s1",
+      "status": "collect",
+      "rating": 5,
+      "markedOn": "2025-11-01"
+    },
+    {
+      "user": "b",
+      "album": "s1",
+      "status": "collect",
+      "rating": null
+    },
+    {
+      "user": "a",
+      "album": "s2",
+      "status": "collect",
+      "rating": 4,
+      "markedOn": "2025-08-01"
+    },
+    {
+      "user": "me",
+      "album": "s2",
+      "status": "wish"
+    }
+  ]
+}

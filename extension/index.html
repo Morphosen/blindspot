@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self' https://www.douban.com https://music.douban.com; img-src 'self' data: blob: https://*.doubanio.com; style-src 'self'; font-src 'self'; base-uri 'none'; frame-src 'none'">
+  <title>Blindspot — 音乐盲区观测站</title>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#miss">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="10.2" cy="12" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6"></circle>
+        <circle cx="14.8" cy="12" r="5.2" fill="var(--accent-primary)" opacity="0.24"></circle>
+        <circle cx="14.8" cy="12" r="2.1" fill="var(--accent-primary)"></circle>
+      </svg>
+      <span class="brand-word">Blindspot</span>
+    </a>
+
+    <div class="nav-group">
+      <div class="nav-label">发现与观测</div>
+      <nav id="nav" class="nav-list">
+        <button type="button" data-view="miss" class="active">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 8v4l2.5 2.5"></path></svg>
+          <span>漏听榜</span>
+        </button>
+        <button type="button" data-view="high">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.2 1 5.8L12 17l-5.2 2.7 1-5.8-4.3-4.2 5.9-.9z"></path></svg>
+          <span>高分榜</span>
+        </button>
+        <button type="button" data-view="rare">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12l3 5-9 11L3 9z"></path><path d="M3 9h18"></path></svg>
+          <span>圈内宝藏</span>
+        </button>
+        <button type="button" data-view="period">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 10h18"></path></svg>
+          <span>近期新增</span>
+        </button>
+        <button type="button" data-view="consensus">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M4 19V5"></path><circle cx="9" cy="13" r="1.6" fill="currentColor"></circle><circle cx="14" cy="9" r="1.6" fill="currentColor"></circle><circle cx="18" cy="11" r="1.6" fill="currentColor"></circle><circle cx="12" cy="15" r="1.6" fill="currentColor"></circle></svg>
+          <span>共识与分歧</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">个人档案</div>
+      <nav class="nav-list">
+        <button type="button" data-view="coverage">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 4.5-9 4.5-9-4.5z"></path><path d="M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5"></path></svg>
+          <span>个人覆盖</span>
+        </button>
+        <button type="button" data-view="data">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3M3 12a9 9 0 0 1 15.5-6.3"></path><path d="M21 5v4h-4M3 19v-4h4"></path></svg>
+          <span>同步与数据</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="side-bottom">
+      <div class="theme-switcher" role="group" aria-label="切换主题">
+        <button type="button" class="theme-chip active" data-theme-choice="light">浅色</button>
+        <button type="button" class="theme-chip" data-theme-choice="dark">深色</button>
+      </div>
+      <button type="button" id="theme" class="visually-hidden">切换主题</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div id="searchWrap" class="leaf-field leaf-field--sm header-search-bar">
+          <svg class="leaf-field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+          <input id="search" class="leaf-field-input" type="search" placeholder="搜索专辑、艺术家、流派…" aria-label="搜索">
+          <button type="button" id="searchClear" class="leaf-field-clear" aria-label="清空搜索" hidden>×</button>
+          <kbd class="leaf-field-kbd" aria-hidden="true">/</kbd>
+        </div>
+      </div>
+
+      <div class="head-controls">
+        <span id="sourceBadge" class="badge">尚未同步</span>
+        <select id="workspace" class="leaf-select compact" aria-label="账户工作区"></select>
+        <button type="button" id="headerSyncBtn" class="quiet-btn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.3M3 12a9 9 0 0 1 15.5-6.3"></path><path d="M21 5v4h-4M3 19v-4h4"></path></svg>
+          <span>同步豆瓣</span>
+        </button>
+        <button type="button" id="headerStopBtn" class="danger-btn" hidden>暂停同步</button>
+      </div>
+    </header>
+
+    <div class="page-body">
+      <div id="syncBarWrap" class="sync-banner" hidden>
+        <div class="sync-banner-head">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span id="syncBarText">正在同步…</span>
+        </div>
+        <progress id="syncBar" value="0" max="100"></progress>
+      </div>
+
+      <div id="notice" role="status" aria-live="polite"></div>
+
+      <section id="welcome" class="welcome-screen">
+        <div class="welcome-card">
+          <svg class="welcome-mark" viewBox="0 0 40 40" aria-hidden="true">
+            <circle cx="16.5" cy="20" r="12" fill="none" stroke="currentColor" stroke-width="1.5"></circle>
+            <circle cx="24.5" cy="20" r="8.5" fill="var(--accent-primary)" opacity="0.2"></circle>
+            <circle cx="24.5" cy="20" r="3" fill="var(--accent-primary)"></circle>
+          </svg>
+          <h2 class="reveal-title">发现友邻圈里错过的唱片</h2>
+          <p class="welcome-lead">从你关注的豆瓣友邻里，看看有哪些唱片值得一听。</p>
+          <div class="bookmark-pills" id="welcomePresets" role="group" aria-label="选择同步范围">
+            <button type="button" class="bm-pill active" data-preset="quick" aria-pressed="true">最近关注</button>
+            <button type="button" class="bm-pill" data-preset="custom" aria-pressed="false">自选用户</button>
+            <button type="button" class="bm-pill" data-preset="all-full" aria-pressed="false">全圈完整</button>
+          </div>
+          <div class="welcome-cta">
+            <button type="button" class="seal-btn lg" id="quickSyncWelcome">设置豆瓣同步</button>
+          </div>
+          <div class="welcome-links">
+            <button type="button" class="ghost-link" id="startDemo">体验演示数据</button>
+            <span class="dot-sep" aria-hidden="true">·</span>
+            <button type="button" class="ghost-link" id="goData">手动导入文件</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="dashboard" hidden>
+        <div class="masthead">
+          <div class="masthead-top">
+            <div class="masthead-title-wrap">
+              <h1 id="title" class="masthead-title">漏听榜</h1>
+              <span id="headerCount" class="masthead-count" hidden></span>
+            </div>
+            <p id="subtitle" class="masthead-sub"></p>
+          </div>
+          <div class="masthead-meta-row">
+            <div id="metrics" class="editorial-metrics"></div>
+            <details id="qualityDisclosure" class="quality-disclosure">
+              <summary><span class="q-dot" aria-hidden="true"></span><span id="qualitySummary">同步范围</span></summary>
+              <div id="quality" class="quality"></div>
+            </details>
+          </div>
+        </div>
+
+        <div id="controls" class="overview-bar">
+          <div class="overview-top">
+            <div class="underline-tabs table-only" id="flagTabs" role="tablist" aria-label="标记筛选">
+              <button type="button" class="utab active" data-flag-tab="">全部</button>
+              <button type="button" class="utab" data-flag-tab="saved">已收藏</button>
+              <button type="button" class="utab" data-flag-tab="explore">待探索</button>
+              <button type="button" class="utab" data-flag-tab="hidden">已隐藏</button>
+            </div>
+
+            <div class="overview-actions">
+              <select id="group" class="leaf-select compact" aria-label="筛选圈层"><option value="">全部友邻</option></select>
+              <select id="sort" class="leaf-select compact table-only" aria-label="排序方式"></select>
+              <select id="flag" class="visually-hidden" aria-label="本地标记">
+                <option value="">全部标记</option>
+                <option value="saved">已收藏</option>
+                <option value="explore">待探索</option>
+                <option value="hidden">已隐藏</option>
+                <option value="uninterested">不感兴趣</option>
+              </select>
+
+              <button type="button" id="filterToggle" class="quiet-btn" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"></path></svg>
+                <span>筛选</span>
+                <span id="filterBadge" class="mini-badge" hidden>0</span>
+              </button>
+
+              <div class="view-switcher table-only" role="group" aria-label="切换展示方式">
+                <button type="button" id="viewModeGrid" class="active" title="封面墙" aria-label="封面墙">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg>
+                </button>
+                <button type="button" id="viewModeList" title="目录索引" aria-label="目录索引">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="overview-sub">
+            <div class="sub-group">
+              <label class="inline-ctrl" id="scopeCircleWrap" hidden>
+                <span>查看圈子</span>
+                <select id="scopeCircle" class="leaf-select mini"></select>
+              </label>
+              <label class="inline-ctrl">
+                <span>统计方式</span>
+                <select id="mode" class="leaf-select mini">
+                  <option value="sample">随机抽样</option>
+                  <option value="all">全部数据</option>
+                </select>
+              </label>
+              <label id="sampleLabel" class="inline-ctrl">
+                <span>抽样</span>
+                <input id="sample" class="leaf-input mini-num" type="number" value="30" min="1" max="100000">
+              </label>
+              <button type="button" id="moreSample" class="quiet-btn sm">+20</button>
+              <label id="seedLabel" class="inline-ctrl">
+                <span>种子</span>
+                <input id="seed" class="leaf-input mini-num" type="number" value="42">
+              </label>
+              <label class="paper-check table-only"><input type="checkbox" id="wish" checked><span>排除想听</span></label>
+              <label class="paper-check table-only"><input type="checkbox" id="doing" checked><span>排除在听</span></label>
+              <label id="rareLimit" class="inline-ctrl" hidden>
+                <span>全站上限</span>
+                <input id="globalMax" class="leaf-input mini-num" type="number" value="10000" min="0">
+              </label>
+            </div>
+
+            <div class="sub-group table-only">
+              <button type="button" id="hydrateCoversBtn" class="bm-action-btn" hidden>补全本页封面</button>
+              <button type="button" id="exportCSV" class="quiet-btn sm">导出 CSV</button>
+              <button type="button" id="exportJSON" class="quiet-btn sm">JSON</button>
+            </div>
+          </div>
+
+          <div id="highParamsBar" class="contextual-ribbon" hidden>
+            <div class="ribbon-summary">
+              <div class="ribbon-meta">
+                <span id="highLabel" class="ribbon-label">默认最优 · 综合高分 (TSQR)</span>
+                <span id="highAutoDesc" class="ribbon-desc"></span>
+              </div>
+              <div class="ribbon-actions">
+                <div class="high-mode-pills" role="group" aria-label="高分榜模式">
+                  <button type="button" class="mode-pill active" data-high-mode="balanced" title="圈层 30% 满支持，兼顾小众佳作与稳定口碑">口碑均衡</button>
+                  <button type="button" class="mode-pill" data-high-mode="popular" title="要求更高评分人数与 80% 满支持，适合看大众公认神专">大人数高分</button>
+                  <button type="button" class="mode-pill" data-high-mode="bayes" title="按全圈星级分布做 Dirichlet 贝叶斯收缩，估计真实口碑排序">贝叶斯收缩</button>
+                </div>
+                <button type="button" id="highResetBtn" class="quiet-btn sm" hidden>恢复默认</button>
+                <button type="button" id="highTuneToggle" class="quiet-btn sm" aria-expanded="false">微调参数</button>
+              </div>
+            </div>
+            <div id="tsqrRuler" class="tsqr-ruler"></div>
+            <div id="highTunePanel" class="ribbon-tune-panel" hidden>
+              <label class="inline-ctrl tsqr-only-ctrl"><span>支持比例 %</span><input id="targetRatio" class="leaf-input mini-num" type="number" min="1" max="100" step="1" value="30"></label>
+              <label class="inline-ctrl tsqr-only-ctrl"><span>参考星级</span><input id="referenceRating" class="leaf-input mini-num" type="number" min="1" max="5" step="0.1" value="4"></label>
+              <label class="inline-ctrl"><span>最少评分</span><input id="minRated" class="leaf-input mini-num" type="number" min="0" value="0"></label>
+              <span class="spacer"></span>
+              <button type="button" id="posteriorTop" class="quiet-btn sm">导出 Top-K 后验</button>
+            </div>
+          </div>
+
+          <div id="periodControls" class="contextual-ribbon" hidden>
+            <div class="ribbon-controls">
+              <div class="preset-mini">
+                <button type="button" id="halfYear" class="quiet-btn sm">近半年</button>
+                <button type="button" id="oneYear" class="quiet-btn sm">近一年</button>
+              </div>
+              <label class="inline-ctrl"><span>起</span><input id="periodFrom" class="leaf-input compact" type="date"></label>
+              <label class="inline-ctrl"><span>止</span><input id="periodTo" class="leaf-input compact" type="date"></label>
+              <label class="inline-ctrl">
+                <span>发行</span>
+                <select id="releaseFilter" class="leaf-select mini">
+                  <option value="">全部</option>
+                  <option value="old">时期前发行</option>
+                  <option value="new">时期内发行</option>
+                  <option value="uncertain">日期精度不足</option>
+                  <option value="unknown">发行日期未知</option>
+                  <option value="after">时期后发行</option>
+                </select>
+              </label>
+              <label class="inline-ctrl">
+                <span>名册</span>
+                <select id="rosterSnapshot" class="leaf-select mini"><option value="">当前名册</option></select>
+              </label>
+              <label class="paper-check"><input type="checkbox" id="periodUnmarked"><span>仅未标记</span></label>
+              <button type="button" id="periodApply" class="seal-btn sm">应用</button>
+            </div>
+          </div>
+
+          <div id="filterDrawer" class="filter-drawer" hidden>
+            <div class="drawer-grid">
+              <div class="drawer-section">
+                <div class="drawer-title">基础条件</div>
+                <div class="drawer-fields">
+                  <label><span>最少听过人数</span><input id="min" class="leaf-input" type="number" min="1" value="1"></label>
+                  <label><span>条目类型</span><select id="type" class="leaf-select"><option value="">全部类型</option></select></label>
+                  <label><span>流派（精确标签）</span><input id="genreFilter" class="leaf-input" placeholder="如：古典、爵士"></label>
+                  <label class="paper-check"><input type="checkbox" id="showHidden"><span>显示已隐藏 / 不感兴趣</span></label>
+                </div>
+              </div>
+              <div class="drawer-section">
+                <div class="drawer-title">精准圈层</div>
+                <div class="drawer-fields">
+                  <label><span>指定友邻 ID（逗号分隔）</span><input id="scopeIDs" class="leaf-input" placeholder="如：id1, id2"></label>
+                  <label><span>多圈层标签（逗号分隔）</span><input id="scopeGroups" class="leaf-input" placeholder="如：古典, 爵士"></label>
+                  <label><span>匹配方式</span>
+                    <select id="scopeLogic" class="leaf-select">
+                      <option value="any">满足任一圈层</option>
+                      <option value="all">满足全部圈层</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <section id="spotlight" class="spotlight-stage" hidden></section>
+
+        <div id="consensus" hidden>
+          <div class="underline-tabs consensus-tabs" id="tabs">
+            <button type="button" data-sub="five" class="utab active">共同五星</button>
+            <button type="button" data-sub="low" class="utab">热门低评</button>
+            <button type="button" data-sub="polar" class="utab">两极分化</button>
+            <button type="button" data-sub="gap" class="utab">个人评分差</button>
+          </div>
+          <div class="observatory-split">
+            <div class="chart-panel">
+              <div class="chart-head">
+                <div>
+                  <span class="chart-title">听过人数 × 圈内均分</span>
+                  <span id="scatterInfo" class="chart-hint">悬停或点击散点聚焦作品</span>
+                </div>
+                <button type="button" id="scatterScaleBtn" class="quiet-btn sm">线性横轴</button>
+              </div>
+              <canvas id="scatter" width="840" height="270" aria-label="听过人数和平均评分散点图"></canvas>
+            </div>
+            <aside id="scatterInspector" class="scatter-inspector">
+              <div class="si-empty">选择图中的作品，查看评分分布。</div>
+            </aside>
+          </div>
+        </div>
+
+        <div id="coveragePanel" hidden></div>
+
+        <div id="tablePanel">
+          <div class="section-bar">
+            <h2 id="tableTitle" class="section-heading">目录</h2>
+            <span id="resultCount" class="muted"></span>
+          </div>
+
+          <div id="gridWrap" class="cover-gallery">
+            <div id="gridCards" class="cover-gallery-grid"></div>
+          </div>
+
+          <div id="tableWrap" class="catalogue-wrap" hidden>
+            <table class="catalogue-table">
+              <thead>
+                <tr>
+                  <th class="col-rank">#</th>
+                  <th class="col-album">作品</th>
+                  <th class="col-num" id="countHeader">友邻听过</th>
+                  <th class="col-num">圈内评分</th>
+                  <th class="col-num">五星</th>
+                  <th class="col-num" id="globalColHeader" hidden>全站</th>
+                  <th class="col-actions">标记</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+
+          <div class="pager">
+            <button type="button" id="prev" class="quiet-btn sm">上一页</button>
+            <span id="pageInfo">1 / 1</span>
+            <button type="button" id="next" class="quiet-btn sm">下一页</button>
+            <label class="inline-ctrl">
+              <span>每页</span>
+              <select id="pageSize" class="leaf-select mini"><option>25</option><option>50</option><option>100</option></select>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section id="dataPanel" hidden>
+        <div class="masthead">
+          <div class="masthead-top">
+            <div class="masthead-title-wrap">
+              <h1 class="masthead-title">同步与数据</h1>
+            </div>
+          </div>
+        </div>
+
+        <div class="sync-hero-card">
+          <div class="card-head">
+            <h2>同步豆瓣听过记录</h2>
+            <p class="card-desc">使用浏览器当前登录的豆瓣账号。</p>
+          </div>
+
+          <div class="preset-cards" id="syncPresetCards" role="group" aria-label="选择同步范围">
+            <button type="button" class="preset-card active" data-preset="quick" aria-pressed="true">
+              <div class="preset-card-top"><strong>最近关注</strong></div>
+              <span>默认 10 位友邻，每位最近 10 页听过记录</span>
+            </button>
+            <button type="button" class="preset-card" data-preset="custom" aria-pressed="false">
+              <div class="preset-card-top"><strong>自选用户</strong></div>
+              <span>自己选 5–30 人，再决定同步多少记录</span>
+            </button>
+            <button type="button" class="preset-card" data-preset="all-full" aria-pressed="false">
+              <div class="preset-card-top"><strong>全圈完整</strong></div>
+              <span>读取全部友邻的听过历史</span>
+            </button>
+          </div>
+          <div class="douban-people-picker" id="doubanPeoplePicker" hidden>
+            <div class="douban-people-heading">
+              <label for="doubanPeopleQuery">加入用户</label>
+              <span id="doubanPeopleCount" class="muted" role="status"></span>
+            </div>
+            <div class="douban-people-entry">
+              <input id="doubanPeopleQuery" type="search" class="leaf-input" placeholder="从关注名单搜昵称，或输入豆瓣 ID / 主页链接" autocomplete="off">
+              <button type="button" id="doubanAddUser" class="quiet-btn">加入</button>
+            </div>
+            <div id="doubanPeopleMatches" class="douban-people-matches" role="group" aria-label="匹配的用户" hidden></div>
+            <div id="doubanPeopleChosen" class="douban-people-chosen" role="group" aria-label="已选用户" hidden></div>
+            <p id="doubanPeopleMessage" class="douban-people-message" role="status" hidden></p>
+          </div>
+          <div class="sync-setup" id="doubanRangeSetup">
+            <label id="doubanContactLimitWrap" class="inline-ctrl"><span>同步几位友邻</span>
+              <input id="doubanContactLimit" class="leaf-input mini-num" type="number" min="1" max="2000" step="1" value="10">
+            </label>
+            <div class="sync-page-range" role="group" aria-label="每位用户的记录范围">
+              <label id="doubanMaxPagesWrap" class="inline-ctrl"><span>每位最近</span>
+                <input id="doubanMaxPages" class="leaf-input mini-num" aria-label="每位用户的最近页数" type="number" min="1" max="2000" step="1" value="10"><span>页</span>
+              </label>
+              <label class="paper-check"><input id="doubanAllPages" type="checkbox"><span>全部历史</span></label>
+            </div>
+          </div>
+
+          <div class="sync-actions">
+            <button type="button" id="doubanSyncBtn" class="seal-btn">开始同步</button>
+            <button type="button" id="doubanResumeBtn" class="seal-btn" hidden>继续上次同步</button>
+            <button type="button" id="doubanStopBtn" class="quiet-btn" hidden>暂停同步</button>
+            <button type="button" id="doubanViewCircle" class="quiet-btn" hidden>查看最近同步的圈子</button>
+          </div>
+          <p id="doubanResumeHint" class="card-desc sync-plan-hint" hidden></p>
+
+          <div id="doubanProgressWrap" class="inline-progress" hidden>
+            <div class="inline-progress-head"><span id="doubanProgressText">准备就绪</span></div>
+            <progress id="doubanProgressBar" value="0" max="100"></progress>
+          </div>
+
+          <details id="doubanAdvanced" class="sub-details">
+            <summary>同步设置</summary>
+            <div class="form-grid">
+              <label><span>本人豆瓣 ID（可选）</span><input id="doubanSelf" class="leaf-input" placeholder="须与当前登录的豆瓣账号一致"></label>
+              <label id="doubanAccountWrap"><span>工作区名称（留空自动命名）</span><input id="doubanAccount" class="leaf-input" placeholder="自动按账号命名"></label>
+              <label><span>抓取页面模式</span>
+                <select id="doubanPageMode" class="leaf-select">
+                  <option value="grid" selected>网格模式（15条/页，含封面与完整标题）</option>
+                  <option value="list">列表模式（30条/页，无封面，速度更快）</option>
+                </select>
+              </label>
+              <label><span>每次最多请求数</span><input id="doubanBudget" class="leaf-input" type="number" min="2" max="10000" value="400"></label>
+              <label><span>请求间隔（毫秒）</span><input id="doubanDelay" class="leaf-input" type="number" min="650" max="10000" value="850"></label>
+              <label class="paper-check"><input type="checkbox" id="doubanSelfWishDo"><span>同时同步本人的想听与在听</span></label>
+            </div>
+          </details>
+
+          <details class="sub-details">
+            <summary>同步日志和快照</summary>
+            <pre id="doubanSyncOutput">就绪</pre>
+            <button type="button" id="doubanExportLast" class="quiet-btn sm" disabled>导出本次快照</button>
+          </details>
+        </div>
+
+        <div class="data-two-col">
+          <article class="panel-card">
+            <h3>当前工作区</h3>
+            <div id="batchList" class="batch-list"></div>
+            <div class="btn-row">
+              <button type="button" id="backup" class="quiet-btn">导出本地档案备份</button>
+              <button type="button" id="deleteWorkspace" class="danger-btn">删除当前工作区</button>
+            </div>
+          </article>
+
+          <article class="panel-card">
+            <h3>导入文件或演示库</h3>
+            <div class="form-stack">
+              <label class="paper-check"><input type="checkbox" id="authorized"><span>确认有权使用拟导入的本地文件</span></label>
+              <input id="importFile" type="file" accept=".json,.csv">
+              <div class="btn-row">
+                <button type="button" id="importBtn" class="seal-btn sm">导入 JSON / CSV</button>
+                <a class="subtle-link" href="example.json" download="blindspot_example.json">下载示例</a>
+              </div>
+              <details class="sub-details">
+                <summary>CSV 导入必填项</summary>
+                <div class="form-grid">
+                  <label><span>账户 ID</span><input id="account" class="leaf-input" placeholder="my-account"></label>
+                  <label><span>本人 ID</span><input id="selfID" class="leaf-input" placeholder="my-douban-id"></label>
+                  <label><span>快照时间</span><input id="importTime" class="leaf-input" type="datetime-local"></label>
+                </div>
+              </details>
+              <div class="divider"></div>
+              <div class="demo-row">
+                <span class="muted">示例库</span>
+                <button type="button" id="demoSmall" class="quiet-btn sm">标准圈子</button>
+                <button type="button" id="demoLarge" class="quiet-btn sm">大圈子</button>
+                <button type="button" id="demoClassical" class="quiet-btn sm">小圈子</button>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <details class="advanced-tools">
+          <summary>高级与离线研究工具</summary>
+          <div class="data-grid">
+            <article class="panel-card">
+              <h3>给友邻加分组，或关联同一专辑的多个版本</h3>
+              <div class="form-stack">
+                <div class="form-grid">
+                  <label><span>友邻 ID</span><input id="groupUser" class="leaf-input" placeholder="友邻 ID"></label>
+                  <label><span>主分组名</span><input id="groupName" class="leaf-input" placeholder="如：爵士"></label>
+                </div>
+                <div class="btn-row"><button type="button" id="setGroup" class="quiet-btn sm">保存分组</button></div>
+                <label><span>附加圈层标签（逗号分隔）</span><input id="groupTags" class="leaf-input" placeholder="留空清除"></label>
+                <div class="btn-row"><button type="button" id="setTags" class="quiet-btn sm">保存附加圈层</button></div>
+                <div class="divider"></div>
+                <div class="form-grid">
+                  <label><span>待归并版本 ID</span><input id="aliasFrom" class="leaf-input"></label>
+                  <label><span>主版本 ID（留空撤销）</span><input id="aliasTo" class="leaf-input"></label>
+                </div>
+                <div class="btn-row"><button type="button" id="setAlias" class="quiet-btn sm">保存版本归并</button></div>
+                <div id="aliasList"></div>
+              </div>
+            </article>
+            <article class="panel-card">
+              <h3>分批导入本地档案</h3>
+              <div class="form-stack">
+                <div class="btn-row">
+                  <label class="inline-ctrl"><span>计划人数</span><input id="taskSize" class="leaf-input mini-num" type="number" value="30" min="1"></label>
+                  <button type="button" id="createTask" class="quiet-btn sm">创建 / 扩展计划</button>
+                </div>
+                <div id="taskPanel"></div>
+              </div>
+            </article>
+            <article class="panel-card">
+              <h3>估算抽样能发现多少作品</h3>
+              <div class="form-stack">
+                <div class="form-grid">
+                  <label><span>圈子人数</span><input type="number" id="calcN" class="leaf-input" value="700" min="1"></label>
+                  <label><span>听过这张唱片的人数</span><input type="number" id="calcM" class="leaf-input" value="70" min="0"></label>
+                  <label><span>抽样人数</span><input type="number" id="calcS" class="leaf-input" value="30" min="0"></label>
+                  <label><span>收藏总数上限（可选）</span><input type="number" id="calcT" class="leaf-input" placeholder="700000"></label>
+                </div>
+                <div id="calcOutput"></div>
+              </div>
+            </article>
+            <article class="panel-card">
+              <h3>检查已保存的豆瓣网页</h3>
+              <div class="form-stack">
+                <input type="file" id="htmlFile" accept=".html,.htm">
+                <div class="btn-row">
+                  <button type="button" id="diagnose" class="quiet-btn sm">分析页面结构</button>
+                  <a class="subtle-link" href="https://www.douban.com/about/privacy" target="_blank" rel="noreferrer">隐私政策</a>
+                  <a class="subtle-link" href="https://www.douban.com/about/legal" target="_blank" rel="noreferrer">法律声明</a>
+                </div>
+                <pre id="diagOutput"></pre>
+              </div>
+            </article>
+            <article class="panel-card">
+              <h3>独立评分范围分析</h3>
+              <div class="form-stack">
+                <div class="btn-row">
+                  <input id="prefixFile" type="file" accept=".json">
+                  <a class="subtle-link" href="prefix-example.json" download="blindspot_prefix_example.json">下载示例</a>
+                </div>
+                <div class="form-grid">
+                  <label><span>口径</span>
+                    <select id="prefixKind" class="leaf-select">
+                      <option value="unmarked">漏听榜（需完整本人排除）</option>
+                      <option value="explicit-exclusion">普通榜（按给定 ID 排除）</option>
+                    </select>
+                  </label>
+                  <label><span>目标</span>
+                    <select id="prefixGoal" class="leaf-select">
+                      <option value="targetQuality" selected>综合高分 (TSQR · 默认)</option>
+                      <option value="five">共同五星人数</option>
+                      <option value="avg">原始平均分</option>
+                      <option value="listen">听过人数</option>
+                    </select>
+                  </label>
+                  <label><span>支持比例 %</span><input id="prefixTargetRatio" class="leaf-input" type="number" min="1" max="100" step="1" value="30"></label>
+                  <label><span>参考星级</span><input id="prefixReferenceRating" class="leaf-input" type="number" min="1" max="5" step="0.1" value="4"></label>
+                  <label><span>选择策略</span>
+                    <select id="prefixSelection" class="leaf-select">
+                      <option value="observed">观察分</option>
+                      <option value="lower">保证下界</option>
+                      <option value="minimax">最小最大差（认证）</option>
+                    </select>
+                  </label>
+                  <label><span>容差</span><input id="prefixEpsilon" class="leaf-input" type="number" min="0" step="0.01" value="0.05"></label>
+                  <label><span>Top K</span><input id="prefixK" class="leaf-input" type="number" min="1" value="10"></label>
+                  <label><span>最少评分</span><input id="prefixMinRated" class="leaf-input" type="number" min="0" value="2"></label>
+                </div>
+                <div class="btn-row">
+                  <button type="button" id="prefixRun" class="quiet-btn sm">分析证据</button>
+                  <button type="button" id="prefixExport" class="quiet-btn sm" disabled>导出结果</button>
+                </div>
+                <pre id="prefixOutput"></pre>
+              </div>
+            </article>
+            <article class="panel-card">
+              <h3>评分页边界与古典映射</h3>
+              <div class="form-stack">
+                <div class="btn-row">
+                  <input id="boundaryFile" type="file" accept=".json">
+                  <a class="subtle-link" href="boundary-example.json" download>边界示例</a>
+                  <a class="subtle-link" href="count-example.json" download>计数示例</a>
+                </div>
+                <div class="btn-row">
+                  <select id="boundaryStrategy" class="leaf-select">
+                    <option value="shared">共享多边界</option>
+                    <option value="binary">逐星二分</option>
+                    <option value="gallop">指数 + 共享</option>
+                    <option value="hinted">旧计数提示</option>
+                  </select>
+                  <button type="button" id="boundaryRun" class="quiet-btn sm">分析本地页</button>
+                </div>
+                <pre id="boundaryOutput"></pre>
+                <div class="divider"></div>
+                <div class="btn-row">
+                  <input id="classicalFile" type="file" accept=".json">
+                  <a class="subtle-link" href="classical-example.json" download="blindspot_classical_example.json">古典示例</a>
+                  <button type="button" id="classicalRun" class="quiet-btn sm">导出古典覆盖</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </details>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="detail" class="inspector-drawer">
+    <div class="inspector-topbar">
+      <div class="inspector-nav">
+        <span id="inspectorIndex" class="inspector-index"></span>
+        <button type="button" id="inspectorPrev" class="quiet-btn sm" title="上一张 (←)" aria-label="上一张">←</button>
+        <button type="button" id="inspectorNext" class="quiet-btn sm" title="下一张 (→)" aria-label="下一张">→</button>
+      </div>
+      <div class="inspector-mode-tabs" id="inspectorModes" role="tablist">
+        <button type="button" class="imode active" data-imode="overview">概览与友邻</button>
+        <button type="button" class="imode" data-imode="evidence">统计详情</button>
+      </div>
+      <form method="dialog" class="dialog-close-form">
+        <button class="close" aria-label="关闭 (Esc)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        </button>
+      </form>
+    </div>
+    <div id="detailContent" class="inspector-body"></div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
