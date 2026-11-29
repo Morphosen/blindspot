@@ -18,7 +18,7 @@ import { customDoubanAccount, parseCustomDoubanUser, recentDoubanAccount, syncDo
 import { legacyDoubanCircle } from '../extension/douban-state.js';
 import { workspaceID } from '../extension/db.js';
 import { validate } from '../extension/schema.js';
-import { analyze, ranking } from '../extension/core.js';
+import { analyze, ranking, shuffle } from '../extension/core.js';
 import { rosterUpdate } from '../extension/temporal.js';
 
 const GRID_HTML = `<!doctype html><html><head><title>SampleListener听过的音乐(120)</title></head><body>
@@ -831,4 +831,99 @@ test('regression suite for self-full decoupling, pagination proofs, response val
     assert.ok(stSrc.includes('req.onblocked'));
     assert.ok(stSrc.includes('db.onversionchange'));
     assert.ok(stSrc.includes("'unified'"));
+});
+
+test('progressive full-circle random sampling, cached roster + expansion, and sort=rating high-star prefix fast scan', async () => {
+    const cursors = new Map();
+    const rosters = new Map();
+    const state = {
+        async checkCooldown() {},
+        async recordCooldown() {},
+        async saveBudget() {},
+        async readRoster(w) { return rosters.get(w) ?? null; },
+        async saveRoster(w, data) { rosters.set(w, data); },
+        async readCursor(w, uid, st) { return cursors.get(`${w}:${uid}:${st}`) ?? null; },
+        async saveCursor(c) { cursors.set(`${c.workspace}:${c.userId}:${c.status}`, c); },
+        async start(input) { return { id: 'p4', ...input }; },
+        async read() {},
+        async save() {},
+        async pause() {},
+    };
+    const total = 10;
+    const allIds = Array.from({ length: total }, (_, i) => `f${i}`);
+    const expectedOrder = shuffle([...allIds].sort(), 42);
+    const contactsHtml = `${accountNav('s1')}<h1>我关注的人（${total}）</h1><ul class="user-list">${allIds.map(id => contactCard(id)).join('')}</ul><div class="paginator"><span class="next">后页</span></div>`;
+    const fullFriendPage = (id, albumId, stars = 5, nextStart = null) => `<title>${id}听过的音乐(${nextStart != null ? 2 : 1})</title><ul class="list-view">
+      <li id="list${albumId}" class="item"><div class="title"><a href="https://music.douban.com/subject/${albumId}/">Album ${albumId}</a></div><div class="date"><span class="rating${stars}-t"></span> 2026-11-20</div></li>
+    </ul><div class="paginator"><span class="next">${nextStart != null ? `<a href="?start=${nextStart}">后页</a>` : '后页'}</span></div>`;
+
+    let contactFetches = 0;
+    const fetchedFriends = [];
+    const mockFetch = async u => {
+        const url = new URL(u);
+        if (url.pathname === '/mine/') return { status: 200, url: profileUrl('s1'), text: async () => '<h1>S1</h1>' };
+        if (url.pathname === '/contacts/list') {
+            contactFetches++;
+            return { status: 200, url: u, text: async () => contactsHtml };
+        }
+        if (url.pathname.startsWith('/people/s1/'))
+            return { status: 200, url: u, text: async () => '<title>我听过的音乐(0)</title><ul class="list-view"></ul>' };
+        const fid = url.pathname.split('/')[2];
+        fetchedFriends.push(`${fid}:${url.searchParams.get('sort')}:${url.searchParams.get('start')}`);
+        return { status: 200, url: u, text: async () => fullFriendPage(fid, String(8000 + Number(fid.slice(1)))) };
+    };
+
+    // 1) Initial full-circle random sample s=3: fetches full roster + ONLY 3 sampled friends, giving canEstimate === true!
+    const run1 = await syncDoubanCircle(
+        { authorized: true, contactLimit: 0, fullRoster: true, maxPagesPerStatus: 0, sampleSize: 3, sampleSeed: 42, includeSelfWishDo: false, pageMode: 'list', delayMs: 0, unified: true },
+        { state, fetch: mockFetch }
+    );
+    assert.equal(contactFetches, 1);
+    assert.equal(run1.reusedRoster, false);
+    assert.equal(run1.rosterComplete, true);
+    assert.equal(run1.batch.users.length, 11);
+    assert.deepEqual(run1.sampledIds, expectedOrder.slice(0, 3));
+    assert.deepEqual(fetchedFriends.map(x => x.split(':')[0]), expectedOrder.slice(0, 3));
+
+    const v1 = validate(run1.batch);
+    const a1 = analyze({ workspace: { self: v1.self, rosterComplete: v1.rosterComplete }, users: v1.users, albums: v1.albums, collections: v1.collections, prefs: [] }, { mode: 'sample', sample: 3, seed: 42 });
+    assert.equal(a1.N, 10);
+    assert.equal(a1.s, 3);
+    assert.equal(a1.canEstimate, true);
+    assert.equal(a1.failures.length, 0);
+
+    // 2) Expand sample 3 -> 5: 0 roster requests (cached!), skips first 3 friends via cursors, fetches ONLY #4 and #5!
+    fetchedFriends.length = 0;
+    const run2 = await syncDoubanCircle(
+        { authorized: true, contactLimit: 0, fullRoster: true, maxPagesPerStatus: 0, sampleSize: 5, sampleSeed: 42, includeSelfWishDo: false, pageMode: 'list', delayMs: 0, unified: true },
+        { state, fetch: mockFetch }
+    );
+    assert.equal(contactFetches, 1);
+    assert.equal(run2.reusedRoster, true);
+    assert.equal(run2.reusedUsers, 3);
+    assert.deepEqual(fetchedFriends.map(x => x.split(':')[0]), expectedOrder.slice(3, 5));
+
+    // 3) sortOrder='rating-5' stops immediately on page containing a 4★ item and marks partial without breaking sort=time.
+    const starCalls = [];
+    const starRes = await syncDoubanCircle(
+        { authorized: true, selectedUsers: [{ id: 'star_user', name: 'Star' }], sortOrder: 'rating-5', includeSelfWishDo: false, pageMode: 'list', delayMs: 0, unified: true },
+        {
+            state,
+            fetch: async u => {
+                const url = new URL(u);
+                if (url.pathname === '/mine/') return { status: 200, url: profileUrl('s1'), text: async () => '<h1>S1</h1>' };
+                if (url.pathname.startsWith('/people/s1/')) return { status: 200, url: u, text: async () => '<title>空(0)</title><ul class="list-view"></ul>' };
+                starCalls.push(`${url.searchParams.get('sort')}:${url.searchParams.get('start')}`);
+                return {
+                    status: 200, url: u,
+                    text: async () => `<title>Star听过的音乐(60)</title><ul class="list-view">
+                      <li id="list9101" class="item"><div class="title"><a href="https://music.douban.com/subject/9101/">Five</a></div><div class="date"><span class="rating5-t"></span> 2026-11-01</div></li>
+                      <li id="list9102" class="item"><div class="title"><a href="https://music.douban.com/subject/9102/">Four</a></div><div class="date"><span class="rating4-t"></span> 2026-11-01</div></li>
+                    </ul><div class="paginator"><span class="next"><a href="?start=30">后页</a></span></div>`,
+                };
+            },
+        }
+    );
+    assert.deepEqual(starCalls, ['rating:0']);
+    assert.equal(starRes.batch.users.find(u => u.id === 'star_user').coverage.collect, 'partial');
 });

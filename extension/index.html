@@ -409,8 +409,8 @@
               <span>自己选 1–30 人，再决定同步多少记录</span>
             </button>
             <button type="button" class="preset-card" data-preset="all-full" aria-pressed="false">
-              <div class="preset-card-top"><strong>全圈完整</strong></div>
-              <span>读取全部友邻的听过历史</span>
+              <div class="preset-card-top"><strong>全圈发现</strong><span class="rec-tag">省流推荐</span></div>
+              <span>缓存全名册，默认随机抽 30 人同步，支持 +20 递增与高星快扫</span>
             </button>
           </div>
           <div class="douban-people-picker" id="doubanPeoplePicker" hidden>
@@ -426,15 +426,33 @@
             <div id="doubanPeopleChosen" class="douban-people-chosen" role="group" aria-label="已选用户" hidden></div>
             <p id="doubanPeopleMessage" class="douban-people-message" role="status" hidden></p>
           </div>
+          <div class="sync-setup" id="doubanSampleSetup" hidden>
+            <label id="doubanSampleSizeWrap" class="inline-ctrl"><span>随机抽样人数</span>
+              <input id="doubanSampleSize" class="leaf-input mini-num" type="number" min="1" max="2000" step="1" value="30"><span>人</span>
+              <button type="button" id="doubanSamplePlus20" class="quiet-btn sm" title="在保留已抓友邻的基础上再扩抽 20 人">+20 人</button>
+            </label>
+            <label id="doubanSampleSeedWrap" class="inline-ctrl"><span>抽样种子</span>
+              <input id="doubanSampleSeed" class="leaf-input mini-num" type="number" value="42">
+            </label>
+            <label class="paper-check"><input id="doubanSampleAll" type="checkbox"><span>同步全部友邻</span></label>
+            <label class="paper-check"><input id="doubanRefreshRoster" type="checkbox"><span>刷新名册</span></label>
+          </div>
           <div class="sync-setup" id="doubanRangeSetup">
             <label id="doubanContactLimitWrap" class="inline-ctrl"><span>同步几位友邻</span>
               <input id="doubanContactLimit" class="leaf-input mini-num" type="number" min="1" max="2000" step="1" value="10">
+            </label>
+            <label class="inline-ctrl"><span>友邻排序</span>
+              <select id="doubanSortOrder" class="leaf-select mini">
+                <option value="time" selected>按时间（默认）</option>
+                <option value="rating-5">仅抓 5★ 神专（高星快扫）</option>
+                <option value="rating-4">仅抓 4★+ 高分（高星快扫）</option>
+              </select>
             </label>
             <div class="sync-page-range" role="group" aria-label="每位用户的记录范围">
               <label id="doubanMaxPagesWrap" class="inline-ctrl"><span>每位最近</span>
                 <input id="doubanMaxPages" class="leaf-input mini-num" aria-label="每位用户的最近页数" type="number" min="1" max="2000" step="1" value="10"><span>页</span>
               </label>
-              <label class="paper-check"><input id="doubanAllPages" type="checkbox"><span>全部历史</span></label>
+              <label id="doubanAllPagesWrap" class="paper-check"><input id="doubanAllPages" type="checkbox"><span>全部历史</span></label>
             </div>
             <label class="inline-ctrl"><span>同步策略</span>
               <select id="doubanSyncMode" class="leaf-select mini">
@@ -445,6 +463,7 @@
             </label>
           </div>
           <p id="doubanReuseHint" class="card-desc sync-plan-hint">本人默认全量用列表模式同步（30 条/页，跨圈自动共享），友邻按上方设定读取。</p>
+          <p id="doubanSampleEstimate" class="card-desc sync-plan-hint" hidden></p>
 
           <div class="sync-actions">
             <button type="button" id="doubanSyncBtn" class="seal-btn">开始同步</button>

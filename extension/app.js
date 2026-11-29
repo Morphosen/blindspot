@@ -8,7 +8,7 @@ import {
 } from './douban-sync.js';
 import {
     deleteSavedCircle, doubanState, listSavedCircles, listUserCursors, pendingDoubanTasks,
-    renameSavedCircle, saveCircle, savedDoubanCircle,
+    readCachedRoster, renameSavedCircle, saveCircle, savedDoubanCircle,
 } from './douban-state.js';
 import { detectDoubanGate, parseSubjectDetails } from './douban-parser.js';
 import { ensureScopedCoverRefererRule } from './background.js';
@@ -219,7 +219,7 @@ function numericInput(id, min, max) {
 
 // App State
 let current = '', result = null, view = 'miss', sub = 'five', page = 0, visible = [], busy = false, refreshSerial = 0, points = [], hoveredPoint = null, selectedScatterId = null, scatterLogScale = false, committedOptions = null, workspaceList = [], doubanAbort = null, hydrateAbort = null, lastDoubanBatch = null;
-let recentCircle = null, pendingSync = null, allPendingTasks = [], savedCirclesList = [], accountCursors = [];
+let recentCircle = null, pendingSync = null, allPendingTasks = [], savedCirclesList = [], accountCursors = [], cachedRosterInfo = null;
 let detailAlbumId = null, detailSerial = 0, detailMode = 'overview', detailListenersCache = null;
 let layoutMode = localStorage.getItem('blindspot-layout') === 'list' ? 'list' : 'grid';
 if (isExtension)
@@ -346,7 +346,7 @@ function setBusy(on) {
     document.querySelectorAll('[data-view]').forEach(b => b.disabled = on);
     for (const id of ['workspace', 'scopeCircle', 'mode', 'group', 'sample', 'seed', 'wish', 'doing', 'moreSample', 'periodFrom', 'periodTo', 'halfYear', 'oneYear', 'rosterSnapshot', 'periodApply', 'scopeIDs', 'scopeGroups', 'scopeLogic', 'genreFilter', 'highTuneToggle', 'highResetBtn', 'targetRatio', 'referenceRating', 'prefixTargetRatio', 'prefixReferenceRating', 'sort', 'min', 'yearFrom', 'yearTo', 'minRated', 'type', 'flag', 'showHidden', 'globalMax', 'search', 'pageSize', 'releaseFilter', 'periodUnmarked'])
         $(id).disabled = on;
-    for (const id of ['startDemo', 'quickSyncWelcome', 'headerSyncBtn', 'demoSmall', 'demoLarge', 'demoClassical', 'importBtn', 'deleteWorkspace', 'createTask', 'setGroup', 'setAlias', 'backup', 'setTags', 'prefixRun', 'classicalRun', 'boundaryRun', 'doubanSelf', 'doubanAccount', 'doubanContactLimit', 'doubanMaxPages', 'doubanAllPages', 'doubanSyncMode', 'doubanPeopleQuery', 'doubanAddUser', 'doubanPageMode', 'doubanBudget', 'doubanDelay', 'doubanSelfWishDo', 'doubanSyncBtn', 'doubanResumeBtn', 'doubanViewCircle', 'hydrateCoversBtn', 'rareHydrateBtn', 'selfEvidenceBtn', 'extendCircleBtn', 'renameCircleBtn', 'deleteCircleBtn'])
+    for (const id of ['startDemo', 'quickSyncWelcome', 'headerSyncBtn', 'demoSmall', 'demoLarge', 'demoClassical', 'importBtn', 'deleteWorkspace', 'createTask', 'setGroup', 'setAlias', 'backup', 'setTags', 'prefixRun', 'classicalRun', 'boundaryRun', 'doubanSelf', 'doubanAccount', 'doubanContactLimit', 'doubanMaxPages', 'doubanAllPages', 'doubanSyncMode', 'doubanSortOrder', 'doubanSampleSize', 'doubanSamplePlus20', 'doubanSampleSeed', 'doubanSampleAll', 'doubanRefreshRoster', 'doubanPeopleQuery', 'doubanAddUser', 'doubanPageMode', 'doubanBudget', 'doubanDelay', 'doubanSelfWishDo', 'doubanSyncBtn', 'doubanResumeBtn', 'doubanViewCircle', 'hydrateCoversBtn', 'rareHydrateBtn', 'selfEvidenceBtn', 'extendCircleBtn', 'renameCircleBtn', 'deleteCircleBtn'])
         $(id).disabled = on;
     document.querySelectorAll('[data-preset], [data-high-mode], #doubanPeoplePicker button').forEach(button => { button.disabled = on; });
     $('doubanStopBtn').disabled = !doubanAbort;
@@ -450,6 +450,32 @@ function syncCircleActions() {
     $('circleActions').hidden = !val.startsWith('circle:');
 }
 
+function updateSampleEstimate() {
+    if (doubanPreset !== 'all-full') {
+        $('doubanSampleEstimate').hidden = true;
+        return;
+    }
+    $('doubanSampleEstimate').hidden = false;
+    const N = cachedRosterInfo?.contacts?.length || result?.N || 700;
+    const sampleAll = $('doubanSampleAll').checked;
+    const sortOrder = $('doubanSortOrder').value;
+    const rosterSource = cachedRosterInfo?.contacts?.length && !$('doubanRefreshRoster').checked
+        ? `已缓存名册 ${n(cachedRosterInfo.contacts.length)} 人（0 请求跳过名册扫描）`
+        : `名册 ${n(N)} 人`;
+    const sortHint = sortOrder === 'rating-5' ? ' · 高星快扫仅抓 5★ 前缀（遇 4★ 即停）'
+        : sortOrder === 'rating-4' ? ' · 高星快扫仅抓 4★+ 前缀（遇 3★ 即停）'
+        : '';
+    if (sampleAll) {
+        $('doubanSampleEstimate').textContent = `${rosterSource} · 将同步全部 ${n(N)} 位友邻${sortHint}。`;
+        return;
+    }
+    const s = Math.max(1, Math.min(N, Math.floor(+$('doubanSampleSize').value || 30)));
+    const seed = Math.floor(+$('doubanSampleSeed').value || 42);
+    const hitRate = discover(N, Math.max(1, Math.min(N, Math.round(N * 0.1))), s);
+    const savedPct = Math.max(0, Math.round((1 - s / Math.max(1, N)) * 100));
+    $('doubanSampleEstimate').textContent = `${rosterSource} · 随机抽样 ${n(s)} 人（种子 ${seed}）：全圈 ≥10% 共识专辑发现率 ${pct(hitRate)}，预计省去 ${savedPct}% 友邻流量${sortHint}；后续点「+20 人」无缝叠加，已抓友邻 0 请求复用。`;
+}
+
 function updateReusePreview() {
     const mode = $('doubanSyncMode').value;
     const allPages = doubanPreset === 'all-full' || $('doubanAllPages').checked;
@@ -512,6 +538,9 @@ async function loadDoubanControls(circleMode) {
     accountCursors = !stateError && cursorWorkspace
         ? await listUserCursors(cursorWorkspace).catch(err => { stateError ??= err; return []; })
         : [];
+    cachedRosterInfo = !stateError && cursorWorkspace
+        ? await readCachedRoster(cursorWorkspace).catch(() => null)
+        : null;
     recentCircle = !stateError && workspace?.kind === 'real' && !standalone && !savedCirclesList.length
         ? (await savedDoubanCircle(current).catch(err => { stateError ??= err; return null; })) ?? (await call('douban-circle', { w: current }).catch(() => null))
         : null;
@@ -528,13 +557,14 @@ async function loadDoubanControls(circleMode) {
     $('doubanViewCircle').hidden = !savedCirclesList.length && !recentCircle?.ids.length;
     updateSyncActions();
     updateReusePreview();
+    updateSampleEstimate();
     if (doubanPreset === 'custom')
         await loadDoubanPeople();
     if (stateError)
         notice(stateError.message || String(stateError), true);
 }
 
-async function workspaces(preferred = '', preserveScope = false, circleMode) {
+async function workspaces(preferred = '', preserveScope = false, circleMode, forceAnalysisMode = '') {
     const ws = await listWorkspaces();
     workspaceList = ws;
     $('workspace').innerHTML = optHTML([['', '选择工作区'], ...ws.map(w => {
@@ -552,7 +582,7 @@ async function workspaces(preferred = '', preserveScope = false, circleMode) {
     $('workspace').value = current;
     localStorage.setItem('blindspot-workspace', current);
     if (ws.find(w => w.id === current)?.kind === 'real')
-        $('mode').value = 'all';
+        $('mode').value = forceAnalysisMode || 'all';
     try {
         await loadDoubanControls(circleMode);
     }
@@ -2303,28 +2333,43 @@ $('doubanPeopleChosen').onclick = event => {
 function updateDoubanPlan() {
     const all = doubanPreset === 'all-full';
     const custom = doubanPreset === 'custom';
-    const allPages = all || $('doubanAllPages').checked;
+    const ratingPrefix = $('doubanSortOrder').value !== 'time';
+    const sampleAll = $('doubanSampleAll').checked;
+    const allPages = ratingPrefix || $('doubanAllPages').checked;
+    $('doubanSampleSetup').hidden = !all;
+    $('doubanSampleSizeWrap').hidden = $('doubanSampleSeedWrap').hidden = sampleAll;
     $('doubanContactLimitWrap').hidden = all || custom;
     $('doubanAccountWrap').hidden = custom;
     $('doubanPeoplePicker').hidden = !custom;
-    $('doubanRangeSetup').hidden = all;
+    $('doubanRangeSetup').hidden = false;
+    $('doubanAllPagesWrap').hidden = ratingPrefix;
     $('doubanMaxPagesWrap').hidden = allPages;
 }
 function recommendedDoubanBudget(settings = null) {
     const preset = settings
         ? (settings.selectedUsers?.length ? 'custom' : (settings.contactLimit ?? 0) > 0 ? 'quick' : 'all-full')
         : doubanPreset;
-    if (preset === 'all-full')
-        return 10000;
-    const allPages = settings ? settings.maxPagesPerStatus === 0 : $('doubanAllPages').checked;
-    const maxPages = settings
-        ? (settings.maxPagesPerStatus || 120)
-        : (allPages ? 120 : Math.max(1, Math.min(2000, Math.floor(+$('doubanMaxPages').value || DEFAULT_RECENT_PAGES))));
-    // Self defaults to full history in list mode (30/page); allocate generous headroom for self + friends.
+    const sortOrder = settings?.sortOrder ?? $('doubanSortOrder').value;
     const selfReserve = 120;
+    const starPages = sortOrder === 'rating-5' ? 6 : sortOrder === 'rating-4' ? 15 : 0;
+    if (preset === 'all-full') {
+        const sampleAll = settings ? !(settings.sampleSize > 0) : $('doubanSampleAll').checked;
+        if (sampleAll && !starPages)
+            return 10000;
+        if (sampleAll && starPages)
+            return Math.min(10000, 700 * starPages + selfReserve);
+        const s = settings?.sampleSize ?? Math.max(1, Math.min(2000, Math.floor(+$('doubanSampleSize').value || 30)));
+        const allPages = settings ? settings.maxPagesPerStatus === 0 : $('doubanAllPages').checked;
+        const perFriend = starPages || (allPages ? 40 : Math.max(1, Math.min(2000, Math.floor(+$('doubanMaxPages').value || DEFAULT_RECENT_PAGES))));
+        return Math.max(600, Math.min(10000, s * perFriend + selfReserve));
+    }
+    const allPages = settings ? settings.maxPagesPerStatus === 0 : $('doubanAllPages').checked;
+    const maxPages = starPages || (settings
+        ? (settings.maxPagesPerStatus || 120)
+        : (allPages ? 120 : Math.max(1, Math.min(2000, Math.floor(+$('doubanMaxPages').value || DEFAULT_RECENT_PAGES)))));
     if (preset === 'custom') {
         const count = settings?.selectedUsers?.length ?? Math.max(MIN_CUSTOM_USERS, selectedDoubanPeople().length);
-        return Math.max(1000, Math.min(10000, count * maxPages + selfReserve));
+        return Math.max(600, Math.min(10000, count * maxPages + selfReserve));
     }
     const contacts = settings?.contactLimit ?? Math.max(1, Math.min(2000, Math.floor(+$('doubanContactLimit').value || 10)));
     const needed = Math.ceil(contacts / 20) + 1 + contacts * maxPages + selfReserve;
@@ -2360,9 +2405,19 @@ function hydrateSyncFormFromSettings(settings = {}) {
     }
     if (preset === 'quick' && settings.contactLimit > 0)
         $('doubanContactLimit').value = String(settings.contactLimit);
+    if (preset === 'all-full') {
+        const sampleAll = !(settings.sampleSize > 0);
+        $('doubanSampleAll').checked = sampleAll;
+        if (settings.sampleSize > 0)
+            $('doubanSampleSize').value = String(settings.sampleSize);
+        if (Number.isSafeInteger(settings.sampleSeed))
+            $('doubanSampleSeed').value = String(settings.sampleSeed);
+    }
     $('doubanAllPages').checked = settings.maxPagesPerStatus === 0;
     if (settings.maxPagesPerStatus > 0)
         $('doubanMaxPages').value = String(settings.maxPagesPerStatus);
+    if (settings.sortOrder)
+        $('doubanSortOrder').value = settings.sortOrder;
     $('doubanBudget').value = String(Math.max(settings.budgetLimit || 400, recommendedDoubanBudget(settings)));
     if (Number.isFinite(settings.delayMs))
         $('doubanDelay').value = String(Math.max(MIN_DELAY_MS, settings.delayMs));
@@ -2373,6 +2428,7 @@ function hydrateSyncFormFromSettings(settings = {}) {
     $('doubanSelfWishDo').checked = settings.includeSelfWishDo !== false;
     updateDoubanPlan();
     updateReusePreview();
+    updateSampleEstimate();
 }
 
 function applyDoubanPreset(key) {
@@ -2389,7 +2445,7 @@ function applyDoubanPreset(key) {
     const p = doubanPresets[key];
     const range = doubanRanges.get(key) ?? {
         pages: key === 'quick' ? ($('doubanMaxPages').value || DEFAULT_RECENT_PAGES) : DEFAULT_RECENT_PAGES,
-        all: false,
+        all: key === 'all-full',
     };
     $('doubanMaxPages').value = range.pages;
     $('doubanAllPages').checked = range.all;
@@ -2397,6 +2453,7 @@ function applyDoubanPreset(key) {
     $('doubanBudget').value = String(Math.max(p.budget, recommendedDoubanBudget()));
     $('doubanDelay').value = p.delay;
     updateDoubanPlan();
+    updateSampleEstimate();
     pendingSync = selectPendingTask(allPendingTasks, workspaceList.find(w => w.id === current));
     updateSyncActions();
     if (key === 'custom')
@@ -2410,6 +2467,7 @@ $('doubanAllPages').onchange = () => {
     syncDoubanBudgetField();
     updateSyncActions();
     updateReusePreview();
+    updateSampleEstimate();
 };
 $('doubanMaxPages').onchange = () => {
     syncFormTouched = true;
@@ -2417,6 +2475,27 @@ $('doubanMaxPages').onchange = () => {
     syncDoubanBudgetField();
     updateSyncActions();
     updateReusePreview();
+};
+$('doubanSortOrder').onchange = () => {
+    syncFormTouched = true;
+    updateDoubanPlan();
+    syncDoubanBudgetField();
+    updateSampleEstimate();
+};
+$('doubanSampleSize').onchange = $('doubanSampleSeed').onchange = $('doubanSampleAll').onchange = $('doubanRefreshRoster').onchange = () => {
+    syncFormTouched = true;
+    updateDoubanPlan();
+    syncDoubanBudgetField();
+    updateSampleEstimate();
+};
+$('doubanSamplePlus20').onclick = () => {
+    syncFormTouched = true;
+    const cur = Math.max(0, Math.floor(+$('doubanSampleSize').value || 30));
+    $('doubanSampleAll').checked = false;
+    $('doubanSampleSize').value = String(Math.min(2000, cur + 20));
+    updateDoubanPlan();
+    syncDoubanBudgetField();
+    updateSampleEstimate();
 };
 $('doubanSyncMode').onchange = $('doubanPageMode').onchange = () => {
     syncFormTouched = true;
@@ -2445,9 +2524,12 @@ updateDoubanPlan();
 function syncPlanSummary(settings = {}) {
     const scopeText = settings.selectedUsers?.length ? `自选 ${settings.selectedUsers.length} 位用户`
         : (settings.contactLimit ?? 0) > 0 ? `最近 ${settings.contactLimit} 位友邻`
+        : settings.sampleSize > 0 ? `全圈抽样 ${settings.sampleSize} 人`
         : '全圈全部友邻';
-    const pagesText = settings.maxPagesPerStatus === 0 ? '全部历史' : `每位最近 ${settings.maxPagesPerStatus} 页`;
-    return `${scopeText} · ${pagesText}`;
+    const sortText = settings.sortOrder === 'rating-5' ? '5★快扫'
+        : settings.sortOrder === 'rating-4' ? '4★+快扫'
+        : settings.maxPagesPerStatus === 0 ? '全部历史' : `每位最近 ${settings.maxPagesPerStatus} 页`;
+    return `${scopeText} · ${sortText}`;
 }
 
 function currentSyncMatchesTask(task) {
@@ -2530,8 +2612,13 @@ async function performDoubanSync(resume) {
             else
                 persistDoubanPreferences();
             const custom = !resume && doubanPreset === 'custom';
+            const allPreset = !resume && doubanPreset === 'all-full';
             const selectedUsers = custom ? selectedDoubanPeople() : null;
             const explicitAccount = $('doubanAccount').value.trim();
+            const sortOrder = $('doubanSortOrder').value;
+            const effectiveFriendPageMode = sortOrder === 'time' ? $('doubanPageMode').value : 'list';
+            const sampleSize = allPreset && !$('doubanSampleAll').checked ? int('doubanSampleSize', 1, 2000) : 0;
+            const sampleSeed = allPreset && sampleSize > 0 ? int('doubanSampleSeed', -2147483647, 2147483647) : 42;
             opts = resume ? {
                 ...resume.settings,
                 budgetLimit: Math.max(resume.settings.budgetLimit || 500, recommendedDoubanBudget(resume.settings), int('doubanBudget', 2, 10000)),
@@ -2545,14 +2632,18 @@ async function performDoubanSync(resume) {
                 unified: !explicitAccount,
                 selfId: $('doubanSelf').value.trim() || (custom ? pickerOwner : ''),
                 account: explicitAccount || 'auto',
-                contactLimit: custom || doubanPreset === 'all-full' ? 0 : int('doubanContactLimit', 1, 2000),
-                maxPagesPerStatus: doubanPreset === 'all-full' || $('doubanAllPages').checked ? 0 : int('doubanMaxPages', 1, 2000),
-                fullRoster: doubanPreset === 'all-full',
+                contactLimit: custom || allPreset ? 0 : int('doubanContactLimit', 1, 2000),
+                maxPagesPerStatus: sortOrder !== 'time' || $('doubanAllPages').checked ? 0 : int('doubanMaxPages', 1, 2000),
+                fullRoster: allPreset,
+                sampleSize,
+                sampleSeed,
+                refreshRoster: allPreset && $('doubanRefreshRoster').checked,
+                sortOrder,
                 selfFull: true,
                 selfPageMode: 'list',
                 syncMode: $('doubanSyncMode').value,
                 ...(selectedUsers ? { selectedUsers } : {}),
-                pageMode: $('doubanPageMode').value,
+                pageMode: effectiveFriendPageMode,
                 budgetLimit: int('doubanBudget', 2, 10000),
                 delayMs: int('doubanDelay', MIN_DELAY_MS, 10000),
                 includeSelfWishDo: $('doubanSelfWishDo').checked,
@@ -2646,10 +2737,13 @@ async function performDoubanSync(resume) {
                 await doubanState.finish(syncOut.task, syncOut.recentCircle);
 
             let activeCircleMode = 'all';
-            if (syncOut.savedCircle && syncOut.scope !== 'all') {
-                const depthLabel = syncOut.savedCircle.targetPages > 0 ? `${syncOut.savedCircle.targetPages} 页` : '全部历史';
-                const kindLabel = syncOut.scope === 'custom' ? '自选' : '最近关注';
-                const circleId = `${syncOut.scope}:${[...syncOut.savedCircle.userIds].sort().join(',')}`;
+            const isSampledAll = syncOut.scope === 'all' && syncOut.sampleSize > 0;
+            if (syncOut.savedCircle && (syncOut.scope !== 'all' || syncOut.sortOrder !== 'time')) {
+                const depthLabel = syncOut.sortOrder === 'rating-5' ? '5★快扫'
+                    : syncOut.sortOrder === 'rating-4' ? '4★+快扫'
+                    : syncOut.savedCircle.targetPages > 0 ? `${syncOut.savedCircle.targetPages} 页` : '全部历史';
+                const kindLabel = syncOut.scope === 'custom' ? '自选' : syncOut.scope === 'all' ? '全圈抽样' : '最近关注';
+                const circleId = `${syncOut.scope}:${syncOut.sortOrder}:${[...syncOut.savedCircle.userIds].sort().join(',')}`;
                 const existing = (await listSavedCircles(imported.w).catch(() => [])).find(c => c.id === circleId);
                 await saveCircle(imported.w, {
                     id: circleId,
@@ -2665,19 +2759,25 @@ async function performDoubanSync(resume) {
             }
 
             resetScope();
-            $('mode').value = 'all';
+            const activateSampleMode = isSampledAll && syncOut.sortOrder === 'time' && !syncOut.halted;
+            if (activateSampleMode) {
+                $('sample').value = String(syncOut.sampleSize);
+                $('seed').value = String(syncOut.sampleSeed ?? 42);
+            }
             if (!syncOut.halted)
                 setView('miss', true);
-            await workspaces(imported.w, false, activeCircleMode);
-            $('doubanSyncOutput').textContent = JSON.stringify({ ...summary, reusedUsers: syncOut.reusedUsers, importedRecords: imported.records, duplicate: imported.duplicate }, null, 2);
-            const reuseNote = syncOut.reusedUsers ? `已复用 ${n(syncOut.reusedUsers)} 位友邻本机进度；` : '';
+            await workspaces(imported.w, false, activeCircleMode, activateSampleMode ? 'sample' : 'all');
+            $('doubanSyncOutput').textContent = JSON.stringify({ ...summary, reusedUsers: syncOut.reusedUsers, reusedRoster: syncOut.reusedRoster, sampleSize: syncOut.sampleSize, sortOrder: syncOut.sortOrder, importedRecords: imported.records, duplicate: imported.duplicate }, null, 2);
+            const reuseNote = `${syncOut.reusedRoster ? '已复用本机缓存名册；' : ''}${syncOut.reusedUsers ? `已复用 ${n(syncOut.reusedUsers)} 位友邻本机进度；` : ''}`;
             const counts = syncOut.scope === 'custom'
                 ? `自选用户 ${n(syncOut.contactsCount)} 人，本次读取 ${n(syncOut.contactsWithMusic)} 人的听过记录。`
-                : syncOut.scope === 'recent' && syncOut.rosterTotal && syncOut.contactsCount < syncOut.rosterTotal
-                    ? `最近关注圈 ${n(syncOut.contactsCount)} 位友邻（共关注 ${n(syncOut.rosterTotal)} 人），本次读取 ${n(syncOut.contactsWithMusic)} 人。`
-                    : `关注名册 ${n(syncOut.contactsCount)} 人，本次读取 ${n(syncOut.contactsWithMusic)} 人的听过记录。`;
+                : isSampledAll
+                    ? `全圈名册 ${n(syncOut.contactsCount)} 人，随机抽样 ${n(syncOut.sampleSize)} 人，本次读取 ${n(syncOut.contactsWithMusic)} 人的听过记录。`
+                    : syncOut.scope === 'recent' && syncOut.rosterTotal && syncOut.contactsCount < syncOut.rosterTotal
+                        ? `最近关注圈 ${n(syncOut.contactsCount)} 位友邻（共关注 ${n(syncOut.rosterTotal)} 人），本次读取 ${n(syncOut.contactsWithMusic)} 人。`
+                        : `关注名册 ${n(syncOut.contactsCount)} 人，本次读取 ${n(syncOut.contactsWithMusic)} 人的听过记录。`;
             const issue = syncOut.haltReason || syncOut.rosterIssue;
-            const scope = activeCircleMode.startsWith('circle:') ? '已保存并切换到该圈子视图。' : '';
+            const scope = activateSampleMode ? '已切到全圈随机抽样估计模式。' : activeCircleMode.startsWith('circle:') ? '已保存并切换到该圈子视图。' : '';
             notice(issue ? `已保存部分同步结果。${reuseNote}${counts}${issue}` : `同步完成。${reuseNote}${counts}${scope}`);
         }
         catch (err) {

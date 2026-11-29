@@ -157,6 +157,32 @@ export async function readUserCursor(workspace, userId, status) {
     return (await request(db.transaction('cursors').objectStore('cursors').get([workspace, userId, status]))) || null;
 }
 
+const DEFAULT_ROSTER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export async function readCachedRoster(workspace, maxAgeMs = DEFAULT_ROSTER_TTL_MS) {
+    if (!workspace)
+        return null;
+    const db = await open();
+    const row = await request(db.transaction('meta').objectStore('meta').get(`roster:${workspace}`));
+    if (!row || !Array.isArray(row.contacts) || (Date.now() - (row.fetchedAt || 0) > maxAgeMs))
+        return null;
+    return row;
+}
+
+export async function saveCachedRoster(workspace, data) {
+    if (!workspace || !Array.isArray(data?.contacts))
+        return;
+    await write(['meta'], tx => {
+        tx.objectStore('meta').put({
+            key: `roster:${workspace}`,
+            selfId: data.selfId,
+            contacts: data.contacts,
+            rosterTotal: data.rosterTotal ?? data.contacts.length,
+            fetchedAt: Date.now(),
+        });
+    });
+}
+
 export async function checkSiteCooldown() {
     const db = await open();
     const row = await request(db.transaction('meta').objectStore('meta').get('cooldown'));
@@ -192,11 +218,13 @@ export function legacyDoubanCircle({ workspace, batches, users, collections }) {
     return latest ? { ids: [...byBatch.get(latest.id)], at: latest.at, legacy: true } : null;
 }
 
-const RESUME_FLEXIBLE_KEYS = new Set(['budgetLimit', 'delayMs', 'syncMode', 'selfFull', 'selfPageMode', 'isolatedCustom', 'isolatedRecent', 'unified']);
+const RESUME_FLEXIBLE_KEYS = new Set(['budgetLimit', 'delayMs', 'syncMode', 'selfFull', 'selfPageMode', 'isolatedCustom', 'isolatedRecent', 'unified', 'sampleSize', 'sampleSeed', 'sortOrder', 'refreshRoster']);
 
 export const doubanState = {
     checkCooldown: checkSiteCooldown,
     recordCooldown: recordSiteCooldown,
+    readRoster: readCachedRoster,
+    saveRoster: saveCachedRoster,
     async saveBudget(checkpoint) {
         if (!checkpoint)
             return;
@@ -270,8 +298,9 @@ export const doubanState = {
         const task = await request(db.transaction('tasks').objectStore('tasks').get(workspace));
         if (task)
             await this.finish(task);
-        await write(['circles', 'cursors', 'savedCircles'], async tx => {
+        await write(['circles', 'cursors', 'savedCircles', 'meta'], async tx => {
             tx.objectStore('circles').delete(workspace);
+            tx.objectStore('meta').delete(`roster:${workspace}`);
             await removeByWorkspaceIndex(tx.objectStore('cursors'), workspace);
             await removeByWorkspaceIndex(tx.objectStore('savedCircles'), workspace);
         });

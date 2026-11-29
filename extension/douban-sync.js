@@ -1,5 +1,6 @@
 import { EvidenceBudget } from './resource-policy.js';
 import { validate } from './schema.js';
+import { shuffle } from './core.js';
 import {
     detectDoubanGate,
     parseContactsHtml,
@@ -116,6 +117,10 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
     const selfFull = options.selfFull !== false;
     const selfPageMode = options.selfPageMode === 'grid' ? 'grid' : 'list';
     const syncMode = ['smart', 'incremental', 'full-refresh'].includes(options.syncMode) ? options.syncMode : 'smart';
+    const sortOrder = ['rating-5', 'rating-4'].includes(options.sortOrder) ? options.sortOrder : 'time';
+    const sampleSize = Number.isSafeInteger(options.sampleSize) && options.sampleSize > 0 ? options.sampleSize : 0;
+    const sampleSeed = Number.isSafeInteger(options.sampleSeed) ? options.sampleSeed : 42;
+    const refreshRoster = options.refreshRoster === true;
     const includeSelfWishDo = options.includeSelfWishDo === true;
     const fullRoster = options.fullRoster === true;
     const isolatedRecent = options.isolatedRecent === true;
@@ -245,6 +250,7 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
         settings: {
             contactLimit, maxPagesPerStatus, budgetLimit, delayMs, pageMode, includeSelfWishDo,
             selfFull, selfPageMode, syncMode, unified: useUnified,
+            sampleSize, sampleSeed, sortOrder,
             fullRoster: needFullRoster, isolatedRecent: Boolean(scope === 'recent' && isolatedRecent && !useUnified),
             ...(selectedUsers ? { selectedUsers: selectedUsers.map(({ id, name }) => ({ id, name })) } : {}),
         },
@@ -252,19 +258,6 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
     if (options.resumeId && !task)
         throw Error('没有找到可继续的同步进度。');
 
-    // Only scan as many roster pages as needed unless full-roster coverage is requested.
-    onProgress({
-        stage: 'contacts',
-        message: selectedUsers
-            ? `准备同步已选的 ${selectedUsers.length} 位用户…`
-            : !needFullRoster
-                ? `正在读取最近关注的前 ${contactLimit} 位友邻（约 ${Math.max(1, Math.ceil(contactLimit / 20))} 页）…`
-                : `正在获取 ${selfName} 的关注友邻…`,
-        used: budget.used,
-        limit: budget.limit,
-        completedUsers: 0,
-        totalUsers: selectedUsers ? selectedUsers.length : needFullRoster ? 0 : contactLimit,
-    });
     const contactsById = new Map(selectedUsers?.map(user => [user.id, user]));
     let contactStart = 0;
     let rosterTotal = selectedUsers?.length ?? null;
@@ -273,11 +266,46 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
     let rosterIssue = null;
     let contactsAborted = null;
     let needsSessionCheck = false;
+    let reusedRoster = false;
     const uncheckedPages = new Map();
     const selfContactsPath = `/people/${encodeURIComponent(selfId)}/contacts`;
 
+    const cachedRoster = needFullRoster && !refreshRoster && !options.resumeId && syncMode !== 'full-refresh'
+        ? await deps.state?.readRoster?.(workspaceKey)
+        : null;
+    if (cachedRoster?.selfId === selfId && cachedRoster.contacts?.length) {
+        for (const u of cachedRoster.contacts)
+            contactsById.set(u.id, u);
+        rosterTotal = cachedRoster.rosterTotal ?? cachedRoster.contacts.length;
+        reachedEnd = true;
+        reusedRoster = true;
+        onProgress({
+            stage: 'contacts',
+            message: `已复用本机缓存名册 ${contactsById.size} 位友邻…`,
+            used: budget.used,
+            limit: budget.limit,
+            completedUsers: contactsById.size,
+            totalUsers: contactsById.size,
+        });
+    }
+    else {
+        // Only scan as many roster pages as needed unless full-roster coverage is requested.
+        onProgress({
+            stage: 'contacts',
+            message: selectedUsers
+                ? `准备同步已选的 ${selectedUsers.length} 位用户…`
+                : !needFullRoster
+                    ? `正在读取最近关注的前 ${contactLimit} 位友邻（约 ${Math.max(1, Math.ceil(contactLimit / 20))} 页）…`
+                    : `正在获取 ${selfName} 的关注友邻…`,
+            used: budget.used,
+            limit: budget.limit,
+            completedUsers: 0,
+            totalUsers: selectedUsers ? selectedUsers.length : needFullRoster ? 0 : contactLimit,
+        });
+    }
+
     try {
-        while (!selectedUsers) {
+        while (!selectedUsers && !reusedRoster) {
             const url = `https://www.douban.com/contacts/list?tag=0&start=${contactStart}`;
             const key = `contacts:${contactStart}`;
             const envelope = await parsedPage(key, url, page => {
@@ -370,10 +398,13 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
             ?? (rosterTotal !== null && allContacts.length !== rosterTotal ? `豆瓣显示关注 ${rosterTotal} 人，读取到 ${allContacts.length} 人。` : null)
             ?? (!reachedEnd ? '关注页没有提供可核对的总人数或末页标记。' : null)
             ?? (!allContacts.length && rosterTotal !== 0 ? '关注列表没有可核对的账号。' : null));
-    const rosterComplete = !partialRosterByLimit && !selectedUsers && rosterIssueMessage === null
+    const rosterComplete = reusedRoster
+        || !partialRosterByLimit && !selectedUsers && rosterIssueMessage === null
         || (Boolean(selectedUsers) && isIsolatedCustom);
     if (!contacts.length && !rosterComplete && !selectedUsers)
         throw Error(rosterIssueMessage || '关注列表没有可核对的账号。');
+    if (needFullRoster && rosterComplete && !reusedRoster && !selectedUsers && contacts.length)
+        await deps.state?.saveRoster?.(workspaceKey, { selfId, contacts, rosterTotal });
 
     const syncStartedAt = new Date().toISOString();
     let latestObservedMs = Date.parse(syncStartedAt);
@@ -401,10 +432,15 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
         });
     }
 
+    let selectedFriends = scope === 'recent' ? contacts.slice(0, contactLimit) : contacts;
+    if (scope === 'all' && sampleSize > 0 && contacts.length > 0) {
+        const pickedIds = shuffle(contacts.map(c => c.id).sort(), sampleSeed).slice(0, Math.min(sampleSize, contacts.length));
+        selectedFriends = pickedIds.map(id => contactsById.get(id)).filter(Boolean);
+    }
+
     const targets = [
         { user: userMap.get(selfId), isSelf: true, statuses: includeSelfWishDo ? ['collect', 'wish', 'do'] : ['collect'] },
-        ...(scope === 'recent' ? contacts.slice(0, contactLimit) : contacts)
-            .map(c => ({ user: userMap.get(c.id), isSelf: false, statuses: ['collect'] })),
+        ...selectedFriends.map(c => ({ user: userMap.get(c.id), isSelf: false, statuses: ['collect'] })),
     ];
 
     let haltReason = contactsAborted ? contactsAborted.message : null;
@@ -414,8 +450,10 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
     outer: for (let ti = 0; !contactsAborted && ti < targets.length; ti++) {
         const { user, isSelf, statuses } = targets[ti];
         const effectiveMode = isSelf ? selfPageMode : pageMode;
+        const effectiveSort = isSelf || sortOrder === 'time' ? 'time' : 'rating';
+        const minStar = !isSelf && sortOrder === 'rating-5' ? 5 : !isSelf && sortOrder === 'rating-4' ? 4 : null;
         const pageSize = effectiveMode === 'list' ? 30 : 15;
-        const effectiveMaxPages = isSelf && selfFull ? 0 : maxPagesPerStatus;
+        const effectiveMaxPages = isSelf && selfFull ? 0 : (minStar != null ? 0 : maxPagesPerStatus);
         const targetItems = effectiveMaxPages > 0 ? effectiveMaxPages * pageSize : Infinity;
         let statusConflict = false;
 
@@ -428,8 +466,14 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
                 ? await deps.state?.readCursor?.(workspaceKey, user.id, status)
                 : null;
 
-            // 1) Smart zero-request reuse when cursor already satisfies requested depth for friends.
-            if (syncMode === 'smart' && existingCursor && !isSelf && (existingCursor.reachedEnd || (effectiveMaxPages > 0 && existingCursor.nextStart >= targetItems))) {
+            const cursorSort = existingCursor?.sortMode || 'time';
+            // 1) Smart zero-request reuse when cursor already covers full history or target depth/star tier.
+            const cursorSatisfiesFriend = existingCursor && !isSelf && (
+                existingCursor.reachedEnd
+                || (effectiveSort === 'time' && cursorSort === 'time' && effectiveMaxPages > 0 && existingCursor.nextStart >= targetItems)
+                || (effectiveSort === 'rating' && cursorSort === 'rating' && (existingCursor.minStar ?? 9) <= minStar)
+            );
+            if (syncMode === 'smart' && cursorSatisfiesFriend) {
                 reusedUsers++;
                 onProgress({
                     stage: 'collections',
@@ -451,7 +495,7 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
             let spliceBaseOffset = 0;
             let anchorIds = null;
 
-            if (existingCursor && !statusDone && !hasTaskPage0) {
+            if (existingCursor && !statusDone && !hasTaskPage0 && effectiveSort === 'time' && cursorSort === 'time') {
                 if (syncMode === 'incremental' && existingCursor.headIds?.length) {
                     strategy = 'head-refresh';
                     anchorIds = new Set(existingCursor.headIds);
@@ -488,10 +532,10 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
                         user.coverage[status] = 'partial';
                         break;
                     }
-                    const url = `https://music.douban.com/people/${encodeURIComponent(user.id)}/${status}?start=${start}&sort=time&mode=${effectiveMode}`;
+                    const url = `https://music.douban.com/people/${encodeURIComponent(user.id)}/${status}?start=${start}&sort=${effectiveSort}&mode=${effectiveMode}`;
                     onProgress({
                         stage: 'collections',
-                        message: `[${ti + 1}/${targets.length}] ${user.name} (${status}) 第 ${Math.floor(start / pageSize) + 1} 页…`,
+                        message: `[${ti + 1}/${targets.length}] ${user.name} (${status}${minStar != null ? ` · ${minStar}★+` : ''}) 第 ${Math.floor(start / pageSize) + 1} 页…`,
                         used: budget.used,
                         limit: budget.limit,
                         completedUsers,
@@ -499,16 +543,18 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
                     });
                     const key = `${statusKey}:${start}`;
                     const envelope = await parsedPage(key, url, res => {
-                        // BS-003: validate target origin, path (/people/{id}/{status}), start, mode, and session owner.
+                        // BS-003: validate target origin, path (/people/{id}/{status}), start, sort, mode, and session owner.
                         const responseUrl = new URL(res.url || url);
                         const expectedPath = `/people/${user.id}/${status}`.toLowerCase();
                         const respPath = normalizedPath(responseUrl.toString()).toLowerCase();
                         const respStart = responseUrl.searchParams.get('start');
                         const respMode = responseUrl.searchParams.get('mode');
+                        const respSort = responseUrl.searchParams.get('sort');
                         if (responseUrl.origin !== 'https://music.douban.com'
                             || respPath !== expectedPath
                             || (respStart != null && respStart !== String(start))
-                            || (respMode != null && respMode !== effectiveMode))
+                            || (respMode != null && respMode !== effectiveMode)
+                            || (respSort != null && respSort !== effectiveSort))
                             throw Error(`豆瓣收藏响应与请求目标不匹配（${respPath}）`);
                         const ownerId = parseDoubanSessionId(res.html);
                         if (ownerId)
@@ -573,9 +619,12 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
 
                     const pageMaxMarkDay = new Date(Date.parse(pageFetchedAt) + 86400000).toISOString().slice(0, 10);
                     let hitHeadAnchor = false;
+                    let hitRatingCutoff = false;
                     for (const item of parsed.items) {
                         if ((strategy === 'head-refresh' || strategy === 'self-head-refresh') && anchorIds?.has(item.id))
                             hitHeadAnchor = true;
+                        if (minStar != null && (item.rating == null || item.rating < minStar))
+                            hitRatingCutoff = true;
                         seenItems.add(item.id);
                         const existingAlbum = albumMap.get(item.id);
                         if (!existingAlbum) {
@@ -610,25 +659,30 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
                         });
                     }
 
-                    // Persist live user cursor per page (not overwriting tail progress during head-refresh).
+                    // Persist live user cursor per page (not overwriting tail progress during head-refresh or high-star partial scan).
                     const nextOffset = parsed.nextStart ?? (start + parsed.items.length);
                     if (deps.state?.saveCursor) {
                         const isHeadOnly = strategy === 'head-refresh' || strategy === 'self-head-refresh';
-                        await deps.state.saveCursor({
-                            workspace: workspaceKey,
-                            userId: user.id,
-                            status,
-                            pageMode: isHeadOnly ? (existingCursor.pageMode || effectiveMode) : effectiveMode,
-                            nextStart: isHeadOnly ? existingCursor.nextStart : Math.max(existingCursor?.nextStart || 0, nextOffset),
-                            itemCount: isHeadOnly ? existingCursor.itemCount : (spliceBaseOffset + seenItems.size),
-                            expectedTotal: expectedTotal ?? existingCursor?.expectedTotal ?? null,
-                            reachedEnd: isHeadOnly ? Boolean(existingCursor.reachedEnd) : Boolean(parsed.nextStart == null && !parsed.nextInvalid && parsed.recognized),
-                            headIds: headIds.length ? headIds : (existingCursor?.headIds || []),
-                            tailIds: isHeadOnly ? (existingCursor?.tailIds || []) : tailIds,
-                            headFetchedAt: headFetchedAt || existingCursor?.headFetchedAt || pageFetchedAt,
-                            tailFetchedAt: isHeadOnly ? (existingCursor?.tailFetchedAt || pageFetchedAt) : pageFetchedAt,
-                            lastSyncedAt: pageFetchedAt,
-                        });
+                        const cursorReachedEnd = Boolean(parsed.nextStart == null && !parsed.nextInvalid && parsed.recognized && !hitRatingCutoff);
+                        if (!(effectiveSort === 'rating' && cursorSort === 'time' && (existingCursor?.nextStart || 0) > 0)) {
+                            await deps.state.saveCursor({
+                                workspace: workspaceKey,
+                                userId: user.id,
+                                status,
+                                pageMode: isHeadOnly ? (existingCursor.pageMode || effectiveMode) : effectiveMode,
+                                sortMode: isHeadOnly ? (existingCursor.sortMode || 'time') : effectiveSort,
+                                ...(minStar != null && !isHeadOnly ? { minStar } : {}),
+                                nextStart: isHeadOnly ? existingCursor.nextStart : Math.max(cursorSort === effectiveSort ? (existingCursor?.nextStart || 0) : 0, nextOffset),
+                                itemCount: isHeadOnly ? existingCursor.itemCount : (spliceBaseOffset + seenItems.size),
+                                expectedTotal: expectedTotal ?? existingCursor?.expectedTotal ?? null,
+                                reachedEnd: isHeadOnly ? Boolean(existingCursor.reachedEnd) : cursorReachedEnd,
+                                headIds: isHeadOnly || effectiveSort === 'time' ? (headIds.length ? headIds : (existingCursor?.headIds || [])) : [],
+                                tailIds: isHeadOnly ? (existingCursor?.tailIds || []) : tailIds,
+                                headFetchedAt: headFetchedAt || existingCursor?.headFetchedAt || pageFetchedAt,
+                                tailFetchedAt: isHeadOnly ? (existingCursor?.tailFetchedAt || pageFetchedAt) : pageFetchedAt,
+                                lastSyncedAt: pageFetchedAt,
+                            });
+                        }
                     }
 
                     if ((strategy === 'self-head-refresh' || strategy === 'head-refresh') && hitHeadAnchor) {
@@ -639,6 +693,11 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
                         else {
                             user.coverage[status] = 'partial';
                         }
+                        break;
+                    }
+
+                    if (hitRatingCutoff && parsed.nextStart != null) {
+                        user.coverage[status] = 'partial';
                         break;
                     }
 
@@ -665,14 +724,15 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
                             }
                         }
                         user.coverage[status] = complete ? 'complete' : 'partial';
-                        if (splicedFromCursor)
-                            user.appendMerge = true;
+                        if (splicedFromCursor || effectiveSort === 'rating')
+                            user.appendMerge = complete || Boolean(splicedFromCursor);
                         if (complete && deps.state?.saveCursor && strategy !== 'head-refresh' && strategy !== 'self-head-refresh') {
                             await deps.state.saveCursor({
                                 workspace: workspaceKey,
                                 userId: user.id,
                                 status,
                                 pageMode: effectiveMode,
+                                sortMode: effectiveSort,
                                 nextStart: spliceBaseOffset + seenItems.size,
                                 itemCount: spliceBaseOffset + seenItems.size,
                                 expectedTotal,
@@ -778,6 +838,11 @@ export async function syncDoubanCircle(options = {}, deps = {}) {
         task,
         reusedPages,
         reusedUsers,
+        reusedRoster,
+        sampleSize: scope === 'all' ? sampleSize : 0,
+        sampleSeed: scope === 'all' ? sampleSeed : null,
+        sortOrder,
+        sampledIds: scope === 'all' && sampleSize > 0 ? circleIds : null,
         conflicts: conflictRecords,
         recentCircle: scope === 'recent' && !haltReason ? {
             ids: circleIds,
